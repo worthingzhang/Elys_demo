@@ -1,0 +1,215 @@
+# Global Experiment Configuration
+# Project: Elys_demo (threejs-visrefine-demo)
+
+project:
+  name: "threejs-visrefine-demo"
+  root: "."
+  seed: 42
+
+paths:
+  resolved_models: "configs/resolved_models.json"
+  usage_ledger: "outputs/api_usage_ledger.jsonl"
+  preflight_log: "outputs/logs/preflight_summary.json"
+  tasks_train: "data/tasks_train.jsonl"
+  tasks_val: "data/tasks_val.jsonl"
+  tasks_test: "data/tasks_test.jsonl"
+  sft_train: "data/sft_train.jsonl"
+  sft_val: "data/sft_val.jsonl"
+  checkpoints_dir: "outputs/checkpoints"
+  best_lora_path_file: "outputs/checkpoints/best_lora_path.txt"
+  eval_dir: "outputs/eval"
+  report_dir: "outputs/report"
+
+cache:
+  # Default cache locations (expand ~ at runtime; override via HF_HOME / MODELSCOPE_CACHE)
+  hf_home: "~/.cache/huggingface"
+  modelscope_cache: "~/.cache/modelscope"
+  uv_cache_dir: "/tmp/uv-cache"
+  tmp_dir: "/tmp/threejs-visrefine"
+  hf_endpoint_mirror: "https://hf-mirror.com"
+
+hardware:
+  # Single-GPU FREE VRAM thresholds (GiB) to prevent OOM on shared multi-tenant hosts
+  vram_tiers:
+    high_38gb_plus:
+      min_free_gib: 38.0
+      student_model: "Qwen/Qwen3-VL-8B-Instruct"
+      quant_bits: 16
+    mid_20_37gb:
+      min_free_gib: 20.0
+      student_model: "Qwen/Qwen3-VL-8B-Instruct"
+      quant_bits: 4
+    low_12_19gb:
+      min_free_gib: 12.0
+      student_model: "Qwen/Qwen3-VL-4B-Instruct"
+      quant_bits: 4
+      bf16_min_free_gib: 16.0
+    insufficient_vram:
+      min_free_gib: 0.0
+      student_model: null
+      quant_bits: null
+  min_disk_data_warn_gib: 5.0
+  min_disk_root_warn_gib: 30.0
+
+api:
+  provider: "siliconflow"
+  base_url: "https://api.siliconflow.cn/v1"
+  key_env_var: "SILICONFLOW_API_KEY"
+  expected_key_prefix: "sk-"
+
+  # Budget & reliability fuses
+  budget_limit_rmb: 25.0
+  max_consecutive_errors: 10
+  max_retries_auth: 0        # STRICT: 0 retries on HTTP 401
+  max_retries_transient: 5   # HTTP 429 / 5xx / timeout exponential backoff with jitter
+  backoff_base_s: 1.5
+  backoff_max_s: 30.0
+  request_timeout_s: 120.0
+  concurrency:
+    min_workers: 2
+    default_workers: 3
+    max_workers: 4
+
+  # Candidate fallback chains & strict cross-family pairing
+  teacher_candidates:
+    - "deepseek-ai/DeepSeek-V4.1-Flash"
+    - "Qwen/Qwen3.8-27B"
+    - "Qwen/Qwen3-VL-32B-Instruct"
+    - "Qwen/Qwen3.5-35B-A3B"
+
+  main_judge_candidates_by_teacher_family:
+    deepseek:
+      - "Qwen/Qwen3-VL-32B-Instruct"
+      - "Qwen/Qwen3.8-27B"
+      - "Qwen/Qwen3.5-35B-A3B"
+    qwen:
+      - "deepseek-ai/DeepSeek-V4.1-Flash"
+      - "deepseek-ai/DeepSeek-V4-Flash"
+
+  audit_judge_candidates:
+    - "zai-org/GLM-5.3-Flash"
+
+  audit_judge_rate_limit:
+    min_interval_s: 2.5
+    backoff_429_min_s: 15.0
+    backoff_429_max_s: 30.0
+
+  # Conservative daytime pricing (RMB per 1,000,000 tokens)
+  pricing_rmb_per_1m:
+    "deepseek-ai/DeepSeek-V4.1-Flash":
+      input: 2.00
+      output: 9.00
+    "deepseek-ai/DeepSeek-V4-Flash":
+      input: 2.00
+      output: 9.00
+    "Qwen/Qwen3.8-27B":
+      input: 3.00
+      output: 12.00
+    "Qwen/Qwen3-VL-32B-Instruct":
+      input: 1.08
+      output: 4.32
+    "Qwen/Qwen3.5-35B-A3B":
+      input: 2.00
+      output: 8.00
+    "zai-org/GLM-5.3-Flash":
+      # Free tier on SiliconFlow CN; conservative international equivalent used for upper-bound tracking
+      input: 1.08
+      output: 3.60
+    "_default":
+      input: 3.00
+      output: 12.00
+
+sandbox:
+  browser_executable: "/usr/bin/google-chrome"
+  render_timeout_s: 25
+  diag_4view_size: 1024
+  diag_quadrant_size: 512
+  clean_hero_size: 768
+  chromium_args:
+    - "--use-gl=angle"
+    - "--use-angle=swiftshader"
+    - "--enable-unsafe-swiftshader"
+    - "--ignore-gpu-blocklist"
+    - "--no-sandbox"
+    - "--disable-dev-shm-usage"
+
+dataset:
+  domains:
+    - "architecture"
+    - "indoor_diorama"
+    - "machines"
+    - "nature"
+    - "scifi_space"
+    - "interactive_toys"
+  tasks_per_domain: 30
+  total_tasks: 180
+  split_counts:
+    train: 135
+    val: 15
+    test: 30
+  test_per_domain: 5
+
+synthesis:
+  drafts_per_task: 2
+  fallback_drafts_per_task: 3
+  min_sft_train_samples: 100
+  student_draft_gen:
+    temperature: 0.7
+    top_p: 0.8
+    max_new_tokens: 2048
+  teacher_refine_gen:
+    temperature: 0.2
+    max_tokens: 4096
+  gate1:
+    min_probe_delta_when_v1_ok: -2.0
+    min_edit_distance: 0.05
+    min_mesh_ratio: 0.5
+    min_probe_score_when_v1_crashed: 60.0
+  gate2:
+    tie_calibration_min_v1_probe: 85.0
+    tie_calibration_max_ratio: 0.10
+
+vlm_inference:
+  # Qwen3-VL uses 32x32 pixel patches: 1024 tokens == 1024*1024 == 1,048,576 pixels
+  patch_size: 32
+  image_max_token_num: 1024
+  min_pixels: 262144
+  max_pixels: 1048576
+  torch_dtype: "bfloat16"
+  eval_generation:
+    temperature: 0.2
+    top_p: 0.9
+    max_new_tokens: 2048
+
+training:
+  framework: "ms-swift"
+  use_swift_v5: 0
+  tuner_type: "lora"
+  use_rslora: true
+  lora_rank: 16
+  lora_alpha: 32
+  lora_dropout: 0.05
+  target_modules: "all-linear"
+  freeze_vit: true
+  freeze_aligner: false
+  freeze_llm: false
+  loss_scale: "last_round"
+  torch_dtype: "bfloat16"
+  per_device_train_batch_size: 1
+  gradient_accumulation_steps: 8
+  learning_rate: 1.0e-4
+  lr_scheduler_type: "cosine"
+  warmup_ratio: 0.05
+  weight_decay: 0.01
+  num_train_epochs: 3
+  max_length: 7680
+  truncation_strategy: "delete"
+  gradient_checkpointing: true
+  packing: false
+  eval_strategy: "epoch"
+  save_strategy: "epoch"
+  load_best_model_at_end: true
+  metric_for_best_model: "eval_loss"
+  bnb_4bit_compute_dtype: "bfloat16"
+  bnb_4bit_quant_type: "nf4"
+  pytorch_cuda_alloc_conf: "expandable_segments:True"

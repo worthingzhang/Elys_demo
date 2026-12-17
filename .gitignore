@@ -1,0 +1,51 @@
+# Secrets & environment
+.env
+.env.*
+*.key
+*.pem
+
+# Virtual environments
+.venv/
+venv/
+ENV/
+
+# Python caches & artifacts
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Large model checkpoints & training artifacts
+outputs/checkpoints/
+outputs/cache/
+*.safetensors
+*.bin
+*.pt
+*.pth
+*.ckpt
+
+# Raw intermediate renders & logs (curated visuals live in */report/assets and docs/images)
+outputs/renders/
+outputs/eval/renders/
+outputs/eval/generations.jsonl
+outputs/eval/adapter_loading_audit.json
+outputs/logs/
+outputs/smoke_tests/
+harness_exp/outputs/renders/
+harness_exp/outputs/smoke_tests/
+harness_exp/outputs/pilot_h2/
+harness_exp/outputs/gate_h2_payload_audit.json
+data/drafts_v1.jsonl
+data/teacher_v2.jsonl
+data/dual_gate_records.jsonl
+data/gate2_judge_cache.jsonl
+data/sft_*.jsonl
+
+# OS / temporary files
+.DS_Store
+*.log
+*.tmp

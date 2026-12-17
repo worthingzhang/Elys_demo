@@ -1,0 +1,1377 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Three.js Offline Visual Refinement Sandbox</title>
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "/vendor/three/build/three.module.js",
+      "three/addons/": "/vendor/three/examples/jsm/"
+    }
+  }
+  </script>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #11151f;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "DejaVu Sans", sans-serif;
+      color: #f1f5f9;
+    }
+    #canvas-container {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      display: flex;
+      align-items: flex-start;
+      justify-content: flex-start;
+    }
+    #webgl-canvas {
+      display: block;
+      outline: none;
+    }
+    #ui-panel {
+      position: fixed;
+      top: 12px;
+      right: 12px;
+      width: 248px;
+      max-height: calc(100vh - 24px);
+      overflow-y: auto;
+      background: rgba(15, 23, 42, 0.84);
+      backdrop-filter: blur(8px);
+      border: 1px solid rgba(148, 163, 184, 0.28);
+      border-radius: 10px;
+      padding: 10px 12px;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+      z-index: 1000;
+      font-size: 12px;
+    }
+    #ui-panel.hidden {
+      display: none !important;
+    }
+    #ui-panel-title {
+      font-weight: 700;
+      font-size: 11px;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: #93c5fd;
+      margin-bottom: 8px;
+      padding-bottom: 6px;
+      border-bottom: 1px solid rgba(148, 163, 184, 0.2);
+    }
+    .ui-row {
+      margin-bottom: 8px;
+    }
+    .ui-row:last-child {
+      margin-bottom: 0;
+    }
+    .ui-slider-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 3px;
+      color: #e2e8f0;
+    }
+    .ui-slider-val {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      color: #7dd3fc;
+      font-size: 11px;
+    }
+    .ui-slider {
+      width: 100%;
+      accent-color: #38bdf8;
+      cursor: pointer;
+    }
+    .ui-toggle-label {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      cursor: pointer;
+      color: #e2e8f0;
+      user-select: none;
+    }
+    .ui-toggle-label input[type="checkbox"] {
+      width: 15px;
+      height: 15px;
+      accent-color: #38bdf8;
+      cursor: pointer;
+    }
+    .ui-button {
+      width: 100%;
+      padding: 6px 10px;
+      border: 1px solid rgba(56, 189, 248, 0.45);
+      border-radius: 6px;
+      background: rgba(30, 58, 138, 0.55);
+      color: #f8fafc;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.15s ease;
+    }
+    .ui-button:hover {
+      background: rgba(37, 99, 235, 0.75);
+    }
+  </style>
+</head>
+<body>
+  <div id="canvas-container">
+    <canvas id="webgl-canvas"></canvas>
+  </div>
+  <div id="ui-panel">
+    <div id="ui-panel-title">Scene Controls</div>
+    <div id="ui-controls-list"></div>
+  </div>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+    // -----------------------------------------------------------------------
+    // 1. Seeded Deterministic PRNG (overrides Math.random before scene runs)
+    // -----------------------------------------------------------------------
+    function createMulberry32(seed) {
+      let a = seed >>> 0;
+      return function () {
+        a |= 0;
+        a = (a + 0x6D2B79F5) | 0;
+        let t = Math.imul(a ^ (a >>> 15), 1 | a);
+        t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+      };
+    }
+
+    const DEFAULT_SEED = 20261230;
+    let seededRandom = createMulberry32(DEFAULT_SEED);
+    Math.random = () => seededRandom();
+
+    // -----------------------------------------------------------------------
+    // 2. Query Params & Harness State
+    // -----------------------------------------------------------------------
+    const params = new URLSearchParams(window.location.search);
+    const sceneUrl = params.get('scene') || '/scene.js';
+    const isHeadless = params.get('headless') === '1';
+
+    window.__HARNESS_STATE__ = {
+      ready: false,
+      loadOk: false,
+      loadError: null,
+      webglContextLost: false,
+      runtimeErrors: [],
+    };
+
+    // -----------------------------------------------------------------------
+    // 3. Renderer, Scene, Camera, OrbitControls
+    // -----------------------------------------------------------------------
+    const canvas = document.getElementById('webgl-canvas');
+    const uiPanel = document.getElementById('ui-panel');
+    const uiControlsList = document.getElementById('ui-controls-list');
+
+    if (isHeadless) {
+      uiPanel.classList.add('hidden');
+    }
+
+    const renderer = new THREE.WebGLRenderer({
+      canvas,
+      antialias: true,
+      preserveDrawingBuffer: true,
+      powerPreference: 'default',
+    });
+    renderer.setPixelRatio(1);
+    const initW = isHeadless ? 768 : window.innerWidth;
+    const initH = isHeadless ? 768 : window.innerHeight;
+    renderer.setSize(initW, initH, true);
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.0;
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+
+    canvas.addEventListener('webglcontextlost', (e) => {
+      e.preventDefault();
+      window.__HARNESS_STATE__.webglContextLost = true;
+    });
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x1a2234);
+
+    const camera = new THREE.PerspectiveCamera(45, initW / Math.max(1, initH), 0.1, 1000);
+    camera.position.set(8, 6, 8);
+    camera.lookAt(0, 1, 0);
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = !isHeadless;
+    controls.target.set(0, 1, 0);
+    controls.update();
+
+    // Track lookAt calls in case buildScene sets camera.lookAt without updating controls.target
+    const defaultTarget = controls.target.clone();
+    let lastLookAt = null;
+    const origLookAt = camera.lookAt.bind(camera);
+    camera.lookAt = function (x, y, z) {
+      if (x && x.isVector3) {
+        lastLookAt = x.clone();
+      } else if (typeof x === 'number' && typeof y === 'number' && typeof z === 'number') {
+        lastLookAt = new THREE.Vector3(x, y, z);
+      }
+      return origLookAt(x, y, z);
+    };
+
+    // -----------------------------------------------------------------------
+    // 4. Unified Interactive UI Panel API
+    // -----------------------------------------------------------------------
+    const controlsRegistry = [];
+
+    function updateUiPanelVisibility() {
+      if (controlsRegistry.length === 0) {
+        uiPanel.style.display = 'none';
+      } else if (!isHeadless) {
+        uiPanel.style.display = '';
+      }
+    }
+    updateUiPanelVisibility();
+
+    const ui = {
+      addSlider(name, min, max, initial, step, onChange) {
+        // Defensive fallback if model omits step and passes onChange as 5th arg
+        if (typeof step === 'function' && onChange === undefined) {
+          onChange = step;
+          step = (Number(max) - Number(min)) / 100 || 0.01;
+        }
+        const safeName = String(name ?? `Slider ${controlsRegistry.length + 1}`);
+        const numMin = Number.isFinite(Number(min)) ? Number(min) : 0;
+        const numMax = Number.isFinite(Number(max)) ? Number(max) : 1;
+        const numInit = Number.isFinite(Number(initial)) ? Number(initial) : numMin;
+        const numStep = Number.isFinite(Number(step)) && Number(step) > 0 ? Number(step) : 0.01;
+        const cb = typeof onChange === 'function' ? onChange : () => {};
+
+        const row = document.createElement('div');
+        row.className = 'ui-row';
+
+        const header = document.createElement('div');
+        header.className = 'ui-slider-header';
+        const label = document.createElement('span');
+        label.textContent = safeName;
+        const valSpan = document.createElement('span');
+        valSpan.className = 'ui-slider-val';
+        valSpan.textContent = String(Number(numInit.toFixed(3)));
+        header.appendChild(label);
+        header.appendChild(valSpan);
+
+        const input = document.createElement('input');
+        input.type = 'range';
+        input.className = 'ui-slider';
+        input.min = String(numMin);
+        input.max = String(numMax);
+        input.step = String(numStep);
+        input.value = String(numInit);
+
+        const entry = {
+          name: safeName,
+          type: 'slider',
+          min: numMin,
+          max: numMax,
+          initial: numInit,
+          step: numStep,
+          current: numInit,
+          element: input,
+          setValue(v) {
+            const clamped = Math.max(numMin, Math.min(numMax, Number(v)));
+            entry.current = clamped;
+            input.value = String(clamped);
+            valSpan.textContent = String(Number(clamped.toFixed(3)));
+            cb(clamped);
+          },
+          getValue() {
+            return entry.current;
+          },
+        };
+
+        input.addEventListener('input', () => {
+          const v = Number(input.value);
+          entry.current = v;
+          valSpan.textContent = String(Number(v.toFixed(3)));
+          cb(v);
+        });
+
+        row.appendChild(header);
+        row.appendChild(input);
+        uiControlsList.appendChild(row);
+        controlsRegistry.push(entry);
+        updateUiPanelVisibility();
+        return { getValue: entry.getValue, setValue: entry.setValue, element: input };
+      },
+
+      addToggle(name, initial, onChange) {
+        const safeName = String(name ?? `Toggle ${controlsRegistry.length + 1}`);
+        const boolInit = Boolean(initial);
+        const cb = typeof onChange === 'function' ? onChange : () => {};
+
+        const row = document.createElement('div');
+        row.className = 'ui-row';
+
+        const label = document.createElement('label');
+        label.className = 'ui-toggle-label';
+        const span = document.createElement('span');
+        span.textContent = safeName;
+
+        const input = document.createElement('input');
+        input.type = 'checkbox';
+        input.checked = boolInit;
+
+        const entry = {
+          name: safeName,
+          type: 'toggle',
+          initial: boolInit,
+          current: boolInit,
+          element: input,
+          setValue(v) {
+            const b = Boolean(v);
+            entry.current = b;
+            input.checked = b;
+            cb(b);
+          },
+          getValue() {
+            return entry.current;
+          },
+        };
+
+        input.addEventListener('change', () => {
+          const b = Boolean(input.checked);
+          entry.current = b;
+          cb(b);
+        });
+
+        label.appendChild(span);
+        label.appendChild(input);
+        row.appendChild(label);
+        uiControlsList.appendChild(row);
+        controlsRegistry.push(entry);
+        updateUiPanelVisibility();
+        return { getValue: entry.getValue, setValue: entry.setValue, element: input };
+      },
+
+      addButton(name, onClick) {
+        const safeName = String(name ?? `Button ${controlsRegistry.length + 1}`);
+        const cb = typeof onClick === 'function' ? onClick : () => {};
+
+        const row = document.createElement('div');
+        row.className = 'ui-row';
+
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'ui-button';
+        btn.textContent = safeName;
+
+        const entry = {
+          name: safeName,
+          type: 'button',
+          initial: 0,
+          current: 0,
+          element: btn,
+          click() {
+            entry.current += 1;
+            cb();
+          },
+        };
+
+        btn.addEventListener('click', () => {
+          entry.current += 1;
+          cb();
+        });
+
+        row.appendChild(btn);
+        uiControlsList.appendChild(row);
+        controlsRegistry.push(entry);
+        updateUiPanelVisibility();
+        return { click: entry.click, element: btn };
+      },
+    };
+
+    // -----------------------------------------------------------------------
+    // 5. Diagnostic Helpers (1m Grid + RGB Axes) & Scene Classification
+    // -----------------------------------------------------------------------
+    let diagHelperGroup = null;
+    let heroCameraState = null;
+    let sceneUpdateFn = null;
+    let simElapsed = 0.0;
+    let activeCamera = camera;
+
+    function isHarnessHelper(obj) {
+      let cur = obj;
+      while (cur) {
+        if (cur.userData && cur.userData.__harnessHelper) return true;
+        cur = cur.parent;
+      }
+      return false;
+    }
+
+    function hasFloatingFlag(obj) {
+      let cur = obj;
+      while (cur) {
+        if (cur.userData && cur.userData.floating === true) return true;
+        cur = cur.parent;
+      }
+      return false;
+    }
+
+    function isLightOrCameraOrHelper(obj) {
+      return Boolean(
+        obj.isLight ||
+        obj.isCamera ||
+        obj.isGridHelper ||
+        obj.isAxesHelper ||
+        obj.isBoxHelper ||
+        obj.isBox3Helper ||
+        obj.isCameraHelper ||
+        obj.isDirectionalLightHelper ||
+        obj.isSpotLightHelper ||
+        obj.isPointLightHelper ||
+        obj.isHemisphereLightHelper ||
+        isHarnessHelper(obj)
+      );
+    }
+
+    function computeObjectBox(obj) {
+      obj.updateWorldMatrix(true, true);
+      const box = new THREE.Box3();
+      const tmpVec = new THREE.Vector3();
+      const tmpBox = new THREE.Box3();
+      const tmpMat = new THREE.Matrix4();
+      let hasMesh = false;
+
+      obj.traverse((child) => {
+        if (!child.visible || isHarnessHelper(child)) return;
+        if (child.isMesh && child.geometry) {
+          const geom = child.geometry;
+          const posAttr = geom.attributes && geom.attributes.position;
+          if (child.isInstancedMesh) {
+            if (!geom.boundingBox) geom.computeBoundingBox();
+            if (geom.boundingBox && !geom.boundingBox.isEmpty()) {
+              const count = Math.min(child.count || 0, 5000);
+              for (let i = 0; i < count; i++) {
+                child.getMatrixAt(i, tmpMat);
+                tmpMat.premultiply(child.matrixWorld);
+                tmpBox.copy(geom.boundingBox).applyMatrix4(tmpMat);
+                if (isFiniteBox(tmpBox)) {
+                  box.union(tmpBox);
+                  hasMesh = true;
+                }
+              }
+            }
+          } else if (posAttr && posAttr.count > 0 && posAttr.count <= 20000) {
+            // Precise vertex-transformed world AABB (avoids sqrt(2) inflation on rotated roofs/cones)
+            tmpBox.makeEmpty();
+            for (let i = 0; i < posAttr.count; i++) {
+              tmpVec.fromBufferAttribute(posAttr, i).applyMatrix4(child.matrixWorld);
+              if (Number.isFinite(tmpVec.x) && Number.isFinite(tmpVec.y) && Number.isFinite(tmpVec.z)) {
+                tmpBox.expandByPoint(tmpVec);
+              }
+            }
+            if (!tmpBox.isEmpty() && isFiniteBox(tmpBox)) {
+              box.union(tmpBox);
+              hasMesh = true;
+            }
+          } else {
+            if (!geom.boundingBox) geom.computeBoundingBox();
+            if (geom.boundingBox && !geom.boundingBox.isEmpty()) {
+              tmpBox.copy(geom.boundingBox).applyMatrix4(child.matrixWorld);
+              if (isFiniteBox(tmpBox)) {
+                box.union(tmpBox);
+                hasMesh = true;
+              }
+            }
+          }
+        }
+      });
+      return hasMesh ? box : new THREE.Box3();
+    }
+
+    function isFiniteBox(box) {
+      return (
+        Number.isFinite(box.min.x) && Number.isFinite(box.min.y) && Number.isFinite(box.min.z) &&
+        Number.isFinite(box.max.x) && Number.isFinite(box.max.y) && Number.isFinite(box.max.z)
+      );
+    }
+
+    function isSkyOrBackdrop(obj, box) {
+      if (obj.userData && (obj.userData.isSky === true || obj.userData.isBackdrop === true)) {
+        return true;
+      }
+      const name = (obj.name || '').toLowerCase();
+      if (/(sky|dome|skybox|starfield|stars|backdrop|atmosphere|cosmos|nebula|cloud_layer)/.test(name)) {
+        return true;
+      }
+      // Check if all meshes under obj use BackSide or are huge enclosing shells
+      let hasMesh = false;
+      let allBackSide = true;
+      obj.traverse((c) => {
+        if (c.isMesh && c.visible) {
+          hasMesh = true;
+          const mats = Array.isArray(c.material) ? c.material : [c.material];
+          for (const m of mats) {
+            if (!m || m.side !== THREE.BackSide) {
+              allBackSide = false;
+            }
+          }
+        }
+      });
+      if (hasMesh && allBackSide) return true;
+      if (box && !box.isEmpty()) {
+        const size = box.getSize(new THREE.Vector3());
+        const maxDim = Math.max(size.x, size.y, size.z);
+        if (maxDim > 80 && box.min.y < -10 && box.max.y > 20) {
+          return true;
+        }
+      }
+      return false;
+    }
+
+    function isGroundOrTerrain(obj, box) {
+      if (obj.userData && obj.userData.isGround === true) return true;
+      if (!box || box.isEmpty()) return false;
+      const size = box.getSize(new THREE.Vector3());
+      const minHoriz = Math.min(size.x, size.z);
+      const maxHoriz = Math.max(size.x, size.z);
+      const name = (obj.name || '').toLowerCase();
+
+      if (/(ground|floor|terrain|water|ocean|sea|lake|pond|lawn|grass|earth|soil|sand|baseplate|meadow|plaza|courtyard|road|pavement|landscape)/.test(name)) {
+        if (maxHoriz >= 6.0 && (size.y <= 2.5 || /terrain|landscape/.test(name))) {
+          return true;
+        }
+      }
+      // Unnamed flat wide ground slab or plane near y=0
+      if (size.y <= 0.55 && minHoriz >= 12.0 && box.max.y <= 0.3 && box.min.y >= -3.0) {
+        return true;
+      }
+      return false;
+    }
+
+    function isHugeGroundForFraming(obj, box) {
+      if (!isGroundOrTerrain(obj, box)) return false;
+      const size = box.getSize(new THREE.Vector3());
+      const maxHoriz = Math.max(size.x, size.z);
+      return size.y <= 0.65 && maxHoriz >= 16.0;
+    }
+
+    function getEntityName(obj, index) {
+      if (obj.name && obj.name.trim().length > 0) return obj.name.trim();
+      if (obj.isMesh && obj.geometry && obj.geometry.type) {
+        return `mesh_${index}_${obj.geometry.type}`;
+      }
+      return `${obj.type || 'Object3D'}_${index}`;
+    }
+
+    function collectTopLevelCandidates() {
+      scene.updateMatrixWorld(true);
+      let raw = scene.children.filter((c) => c.visible && !isLightOrCameraOrHelper(c));
+      // Unwrap a single scene-wide container group ONLY if it wraps a ground/terrain plane plus other children
+      if (raw.length === 1 && (raw[0].isGroup || raw[0].type === 'Object3D') && raw[0].children.length >= 2) {
+        const sub = raw[0].children.filter((c) => c.visible && !isLightOrCameraOrHelper(c));
+        const hasGroundInside = sub.some((c) => {
+          const b = computeObjectBox(c);
+          return isGroundOrTerrain(c, b);
+        });
+        if (hasGroundInside) {
+          raw = sub;
+        }
+      }
+      return raw.map((obj, idx) => {
+        const box = computeObjectBox(obj);
+        return {
+          obj,
+          name: getEntityName(obj, idx),
+          box,
+          isEmpty: box.isEmpty(),
+          isSky: isSkyOrBackdrop(obj, box),
+          isGround: isGroundOrTerrain(obj, box),
+          isHugeGround: isHugeGroundForFraming(obj, box),
+          isFloatingAllowed: hasFloatingFlag(obj),
+        };
+      }).filter((e) => !e.isEmpty);
+    }
+
+    function computeSubjectAndFullBoxes() {
+      const entities = collectTopLevelCandidates();
+      const subjectBox = new THREE.Box3();
+      const nonSkyBox = new THREE.Box3();
+
+      for (const e of entities) {
+        if (e.isSky) continue;
+        nonSkyBox.union(e.box);
+        if (!e.isHugeGround) {
+          subjectBox.union(e.box);
+        }
+      }
+
+      if (subjectBox.isEmpty()) {
+        if (!nonSkyBox.isEmpty()) {
+          subjectBox.copy(nonSkyBox);
+        } else {
+          subjectBox.set(new THREE.Vector3(-2, 0, -2), new THREE.Vector3(2, 2, 2));
+        }
+      }
+      return { subjectBox, nonSkyBox, entities };
+    }
+
+    function countMeshesAndTriangles() {
+      let meshCount = 0;
+      let triangleCount = 0;
+      let hasNan = false;
+
+      scene.updateMatrixWorld(true);
+      scene.traverse((obj) => {
+        if (isHarnessHelper(obj)) return;
+
+        // Check transform numbers
+        const els = obj.matrixWorld.elements;
+        for (let i = 0; i < 16; i++) {
+          if (!Number.isFinite(els[i])) {
+            hasNan = true;
+            break;
+          }
+        }
+        if (
+          !Number.isFinite(obj.position.x) || !Number.isFinite(obj.position.y) || !Number.isFinite(obj.position.z) ||
+          !Number.isFinite(obj.scale.x) || !Number.isFinite(obj.scale.y) || !Number.isFinite(obj.scale.z)
+        ) {
+          hasNan = true;
+        }
+
+        if (!obj.visible) return;
+        if (obj.isMesh && obj.geometry) {
+          const geom = obj.geometry;
+          const posAttr = geom.attributes && geom.attributes.position;
+          if (posAttr && posAttr.array) {
+            const arr = posAttr.array;
+            const len = arr.length;
+            for (let i = 0; i < len; i++) {
+              if (!Number.isFinite(arr[i])) {
+                hasNan = true;
+                break;
+              }
+            }
+          }
+          let tris = 0;
+          if (geom.index) {
+            tris = Math.floor(geom.index.count / 3);
+          } else if (posAttr) {
+            tris = Math.floor(posAttr.count / 3);
+          }
+
+          if (obj.isInstancedMesh) {
+            const instCount = obj.count || 0;
+            if (obj.instanceMatrix && obj.instanceMatrix.array) {
+              const iarr = obj.instanceMatrix.array;
+              for (let i = 0; i < Math.min(iarr.length, instCount * 16); i++) {
+                if (!Number.isFinite(iarr[i])) {
+                  hasNan = true;
+                  break;
+                }
+              }
+            }
+            meshCount += instCount;
+            triangleCount += tris * instCount;
+          } else {
+            meshCount += 1;
+            triangleCount += tris;
+          }
+        }
+      });
+
+      return { meshCount, triangleCount, hasNan };
+    }
+
+    function ensureDiagnosticHelpers(subjectBox) {
+      if (diagHelperGroup) {
+        scene.remove(diagHelperGroup);
+        diagHelperGroup = null;
+      }
+      const size = subjectBox.getSize(new THREE.Vector3());
+      const center = subjectBox.getCenter(new THREE.Vector3());
+      const span = Math.max(size.x, size.z, 6.0);
+      let gridMeters = Math.ceil(span * 1.6);
+      if (gridMeters % 2 !== 0) gridMeters += 1;
+      gridMeters = Math.max(10, Math.min(200, gridMeters));
+
+      diagHelperGroup = new THREE.Group();
+      diagHelperGroup.name = '__harness_diag_helpers__';
+      diagHelperGroup.userData.__harnessHelper = true;
+
+      // Exact 1m cell grid centered around nearest integer XZ of subject center
+      const grid = new THREE.GridHelper(gridMeters, gridMeters, 0xffffff, 0xb8d4f0);
+      grid.position.set(Math.round(center.x), 0.03, Math.round(center.z));
+      grid.userData.__harnessHelper = true;
+      grid.renderOrder = 998;
+      if (Array.isArray(grid.material)) {
+        grid.material.forEach((m) => { m.transparent = true; m.opacity = 0.72; m.fog = false; });
+      } else if (grid.material) {
+        grid.material.transparent = true;
+        grid.material.opacity = 0.72;
+        grid.material.fog = false;
+      }
+      diagHelperGroup.add(grid);
+
+      // RGB AxesHelper + bold unlit X=Red / Z=Blue axis bars (visible even with 1px WebGL lineWidth)
+      const axesLen = Math.max(2.5, Math.min(gridMeters * 0.45, 25));
+      const axes = new THREE.AxesHelper(axesLen);
+      axes.position.set(0, 0.05, 0);
+      axes.renderOrder = 999;
+      axes.userData.__harnessHelper = true;
+      if (axes.material) {
+        axes.material.depthTest = false;
+        axes.material.transparent = true;
+        axes.material.opacity = 0.95;
+        axes.material.fog = false;
+      }
+      diagHelperGroup.add(axes);
+
+      const barThickness = Math.max(0.06, span * 0.011);
+      const xBar = new THREE.Mesh(
+        new THREE.BoxGeometry(axesLen, barThickness, barThickness),
+        new THREE.MeshBasicMaterial({ color: 0xff2b2b, depthTest: false, fog: false })
+      );
+      xBar.position.set(axesLen * 0.5, 0.06, 0);
+      xBar.renderOrder = 999;
+      xBar.userData.__harnessHelper = true;
+      diagHelperGroup.add(xBar);
+
+      const zBar = new THREE.Mesh(
+        new THREE.BoxGeometry(barThickness, barThickness, axesLen),
+        new THREE.MeshBasicMaterial({ color: 0x2b7bff, depthTest: false, fog: false })
+      );
+      zBar.position.set(0, 0.06, axesLen * 0.5);
+      zBar.renderOrder = 999;
+      zBar.userData.__harnessHelper = true;
+      diagHelperGroup.add(zBar);
+
+      const originDot = new THREE.Mesh(
+        new THREE.BoxGeometry(barThickness * 1.8, barThickness * 1.8, barThickness * 1.8),
+        new THREE.MeshBasicMaterial({ color: 0xffffff, depthTest: false, fog: false })
+      );
+      originDot.position.set(0, 0.06, 0);
+      originDot.renderOrder = 1000;
+      originDot.userData.__harnessHelper = true;
+      diagHelperGroup.add(originDot);
+
+      diagHelperGroup.visible = false;
+      scene.add(diagHelperGroup);
+    }
+
+    function snapshotHeroCamera() {
+      heroCameraState = {
+        position: camera.position.clone(),
+        quaternion: camera.quaternion.clone(),
+        up: camera.up.clone(),
+        fov: camera.fov,
+        near: camera.near,
+        far: camera.far,
+        zoom: camera.zoom,
+        target: controls.target.clone(),
+      };
+    }
+
+    function restoreHeroCamera(aspect = 1.0) {
+      if (!heroCameraState) snapshotHeroCamera();
+      camera.position.copy(heroCameraState.position);
+      camera.quaternion.copy(heroCameraState.quaternion);
+      camera.up.copy(heroCameraState.up);
+      camera.fov = heroCameraState.fov;
+      camera.near = heroCameraState.near;
+      camera.far = heroCameraState.far;
+      camera.zoom = heroCameraState.zoom;
+      camera.aspect = aspect;
+      camera.updateProjectionMatrix();
+      camera.updateMatrixWorld(true);
+      controls.target.copy(heroCameraState.target);
+      activeCamera = camera;
+    }
+
+    function setRenderSize(width, height) {
+      renderer.setPixelRatio(1);
+      renderer.setSize(width, height, true);
+    }
+
+    function captureMode(mode) {
+      const { subjectBox } = computeSubjectAndFullBoxes();
+      const { meshCount } = countMeshesAndTriangles();
+      const center = subjectBox.getCenter(new THREE.Vector3());
+      const size = subjectBox.getSize(new THREE.Vector3());
+      const sphere = subjectBox.getBoundingSphere(new THREE.Sphere());
+      const radius = Math.max(sphere.radius, 0.5);
+
+      if (!diagHelperGroup) {
+        ensureDiagnosticHelpers(subjectBox);
+      }
+
+      if (mode === 'clean_hero') {
+        uiPanel.classList.add('hidden');
+        diagHelperGroup.visible = false;
+        setRenderSize(768, 768);
+        restoreHeroCamera(1.0);
+        renderer.render(scene, camera);
+        return { mode, width: 768, height: 768 };
+      }
+
+      if (mode === 'diag_q1') {
+        uiPanel.classList.add('hidden');
+        diagHelperGroup.visible = false;
+        setRenderSize(512, 512);
+        restoreHeroCamera(1.0);
+        renderer.render(scene, camera);
+        return { mode, width: 512, height: 512 };
+      }
+
+      if (mode === 'diag_q2') {
+        uiPanel.classList.add('hidden');
+        diagHelperGroup.visible = false;
+        setRenderSize(512, 512);
+        const fov = 40;
+        const halfTan = Math.tan(THREE.MathUtils.degToRad(fov * 0.5));
+        const halfExtent = Math.max(size.x, size.y, 1.0) * 0.5;
+        const dist = Math.max(radius * 2.1, (halfExtent / halfTan) + size.z * 0.5) * 1.18;
+        const frontCam = new THREE.PerspectiveCamera(
+          fov,
+          1.0,
+          Math.max(0.05, dist * 0.005),
+          Math.max(1000, dist * 12)
+        );
+        frontCam.position.set(center.x, center.y, center.z + dist);
+        frontCam.lookAt(center.x, center.y, center.z);
+        frontCam.updateMatrixWorld(true);
+        activeCamera = frontCam;
+        const savedFog = scene.fog;
+        scene.fog = null;
+        renderer.render(scene, frontCam);
+        scene.fog = savedFog;
+        return { mode, width: 512, height: 512 };
+      }
+
+      if (mode === 'diag_q3') {
+        uiPanel.classList.add('hidden');
+        ensureDiagnosticHelpers(subjectBox);
+        // Only show grid & axes when scene actually has geometry (prevents blank scenes from appearing non-blank)
+        diagHelperGroup.visible = meshCount > 0;
+        setRenderSize(512, 512);
+        const halfSpan = Math.max(size.x, size.z, 4.0) * 0.65;
+        const topHeight = Math.max(8.0, size.y * 0.8 + 4.0);
+        const topCam = new THREE.OrthographicCamera(
+          -halfSpan,
+          halfSpan,
+          halfSpan,
+          -halfSpan,
+          0.1,
+          Math.max(500, size.y * 6 + topHeight + 80)
+        );
+        topCam.position.set(center.x, subjectBox.max.y + topHeight, center.z);
+        topCam.up.set(0, 0, -1); // +X Right (Red), +Z Down (Blue)
+        topCam.lookAt(center.x, center.y, center.z);
+        topCam.updateProjectionMatrix();
+        topCam.updateMatrixWorld(true);
+        activeCamera = topCam;
+        const savedFog = scene.fog;
+        scene.fog = null;
+        renderer.render(scene, topCam);
+        scene.fog = savedFog;
+        diagHelperGroup.visible = false;
+        return { mode, width: 512, height: 512 };
+      }
+
+      if (mode === 'diag_q4') {
+        uiPanel.classList.add('hidden');
+        diagHelperGroup.visible = false;
+        setRenderSize(512, 512);
+        const fov = 45;
+        const halfTan = Math.tan(THREE.MathUtils.degToRad(fov * 0.5));
+        const dist = Math.max(radius / halfTan * 1.12, radius * 2.35, 3.0);
+        const heroPos = heroCameraState ? heroCameraState.position : camera.position;
+        let heroAngle = Math.atan2(heroPos.x - center.x, heroPos.z - center.z);
+        if (!Number.isFinite(heroAngle)) heroAngle = Math.PI * 0.25;
+        // Opposite rear 3/4 angle (if hero is dead-on frontal, offset 150 deg for a clear 3/4 rear)
+        const rearAngle = Math.abs(Math.sin(heroAngle)) < 0.15
+          ? heroAngle + THREE.MathUtils.degToRad(150)
+          : heroAngle + Math.PI;
+        const rearCam = new THREE.PerspectiveCamera(
+          fov,
+          1.0,
+          Math.max(0.05, dist * 0.005),
+          Math.max(1000, dist * 12)
+        );
+        rearCam.position.set(
+          center.x + Math.sin(rearAngle) * dist * 0.88,
+          center.y + dist * 0.48,
+          center.z + Math.cos(rearAngle) * dist * 0.88
+        );
+        rearCam.lookAt(center.x, center.y, center.z);
+        rearCam.updateMatrixWorld(true);
+        activeCamera = rearCam;
+        const savedFog = scene.fog;
+        scene.fog = null;
+        renderer.render(scene, rearCam);
+        scene.fog = savedFog;
+        return { mode, width: 512, height: 512 };
+      }
+
+      throw new Error(`Unknown captureMode: ${mode}`);
+    }
+
+    // -----------------------------------------------------------------------
+    // 6. Deterministic StateProbe (Geometry, Grounding, Clipping, Framing)
+    // -----------------------------------------------------------------------
+    function isDescendantOf(node, ancestor) {
+      let cur = node;
+      while (cur) {
+        if (cur === ancestor) return true;
+        cur = cur.parent;
+      }
+      return false;
+    }
+
+    function runStateProbe() {
+      if (diagHelperGroup) diagHelperGroup.visible = false;
+      scene.updateMatrixWorld(true);
+
+      const { meshCount, triangleCount, hasNan } = countMeshesAndTriangles();
+      const { subjectBox, entities } = computeSubjectAndFullBoxes();
+
+      // Collect all visible non-sky meshes for downward support raycasting
+      const supportMeshes = [];
+      for (const e of entities) {
+        if (e.isSky) continue;
+        e.obj.traverse((c) => {
+          if (c.isMesh && c.visible && !isHarnessHelper(c)) {
+            supportMeshes.push({ mesh: c, owner: e });
+          }
+        });
+      }
+
+      // Grounding & Vertical Anchoring Audit
+      const checkEntities = entities.filter(
+        (e) => !e.isSky && !e.isGround && !e.isFloatingAllowed
+      );
+      const floatingSet = new Set();
+      const floatingGroups = [];
+      const sunkenGroups = [];
+
+      // Iterative grounding resolution: objects resting on ground or on a grounded object are supported
+      const groundedMap = new Map();
+      for (const e of entities) {
+        if (e.isGround) groundedMap.set(e, true);
+      }
+      for (const e of checkEntities) {
+        if (e.box.min.y <= 0.12) {
+          groundedMap.set(e, true);
+        }
+      }
+
+      const raycaster = new THREE.Raycaster();
+      const downDir = new THREE.Vector3(0, -1, 0);
+
+      // Multi-pass support propagation (handles stacked objects like lamp on desk on platform)
+      let changed = true;
+      let pass = 0;
+      while (changed && pass < 5) {
+        changed = false;
+        pass += 1;
+        for (const e of checkEntities) {
+          if (groundedMap.get(e)) continue;
+          const b = e.box;
+          let supported = false;
+
+          // 1. Direct AABB top-surface support check against any already-grounded entity
+          for (const other of entities) {
+            if (other === e || other.isSky || !groundedMap.get(other)) continue;
+            const ob = other.box;
+            const xOverlap = Math.min(b.max.x, ob.max.x) - Math.max(b.min.x, ob.min.x);
+            const zOverlap = Math.min(b.max.z, ob.max.z) - Math.max(b.min.z, ob.min.z);
+            if (xOverlap > 0.01 && zOverlap > 0.01) {
+              const verticalGap = b.min.y - ob.max.y;
+              if (verticalGap >= -0.25 && verticalGap <= 0.12) {
+                supported = true;
+                break;
+              }
+            }
+          }
+
+          // 2. Downward 9-point raycast support check (handles hills, sloped terrain, hollow walls)
+          if (!supported) {
+            const cx = (b.min.x + b.max.x) * 0.5;
+            const cz = (b.min.z + b.max.z) * 0.5;
+            const dx = (b.max.x - b.min.x) * 0.42;
+            const dz = (b.max.z - b.min.z) * 0.42;
+            const yStart = b.min.y + 0.05;
+            const samplePts = [
+              [cx, cz],
+              [cx - dx, cz - dz],
+              [cx + dx, cz - dz],
+              [cx - dx, cz + dz],
+              [cx + dx, cz + dz],
+              [cx - dx, cz],
+              [cx + dx, cz],
+              [cx, cz - dz],
+              [cx, cz + dz],
+            ];
+            const otherMeshes = supportMeshes
+              .filter((sm) => sm.owner !== e && groundedMap.get(sm.owner))
+              .map((sm) => sm.mesh);
+
+            if (otherMeshes.length > 0) {
+              raycaster.near = 0.0;
+              raycaster.far = 0.17; // 0.05 start offset + 0.12 max gap
+              for (const [px, pz] of samplePts) {
+                raycaster.set(new THREE.Vector3(px, yStart, pz), downDir);
+                const hits = raycaster.intersectObjects(otherMeshes, false);
+                if (hits.length > 0) {
+                  supported = true;
+                  break;
+                }
+              }
+            }
+          }
+
+          if (supported) {
+            groundedMap.set(e, true);
+            changed = true;
+          }
+        }
+      }
+
+      for (const e of checkEntities) {
+        const minY = Number(e.box.min.y.toFixed(4));
+        if (e.box.min.y > 0.12 && !groundedMap.get(e)) {
+          floatingSet.add(e);
+          floatingGroups.push({ name: e.name, min_y: minY });
+        }
+        if (e.box.min.y < -0.50) {
+          sunkenGroups.push({ name: e.name, min_y: minY });
+        }
+      }
+
+      // Coarse AABB Clipping Audit among top-level sibling non-ground/non-sky entities
+      const clipEntities = entities.filter((e) => !e.isSky && !e.isGround);
+      const clippingPairs = [];
+      for (let i = 0; i < clipEntities.length; i++) {
+        const a = clipEntities[i];
+        const sa = a.box.getSize(new THREE.Vector3());
+        const volA = sa.x * sa.y * sa.z;
+        if (volA < 1e-5) continue;
+
+        for (let j = i + 1; j < clipEntities.length; j++) {
+          const b = clipEntities[j];
+          const sb = b.box.getSize(new THREE.Vector3());
+          const volB = sb.x * sb.y * sb.z;
+          if (volB < 1e-5) continue;
+
+          const ix = Math.max(0, Math.min(a.box.max.x, b.box.max.x) - Math.max(a.box.min.x, b.box.min.x));
+          const iy = Math.max(0, Math.min(a.box.max.y, b.box.max.y) - Math.max(a.box.min.y, b.box.min.y));
+          const iz = Math.max(0, Math.min(a.box.max.z, b.box.max.z) - Math.max(a.box.min.z, b.box.min.z));
+          const interVol = ix * iy * iz;
+          if (interVol <= 0) continue;
+
+          const minVol = Math.min(volA, volB);
+          const overlapRatio = interVol / minVol;
+          if (overlapRatio > 0.25) {
+            clippingPairs.push({
+              group_a: a.name,
+              group_b: b.name,
+              overlap_ratio: Number(overlapRatio.toFixed(4)),
+            });
+          }
+        }
+      }
+
+      // Hero Camera Framing Coverage (project 8 corners of subjectBox to hero camera NDC)
+      restoreHeroCamera(1.0);
+      camera.updateMatrixWorld(true);
+      camera.updateProjectionMatrix();
+
+      let widthRatio = 0.0;
+      let heightRatio = 0.0;
+      let outOfBounds = false;
+
+      if (meshCount > 0 && !subjectBox.isEmpty() && isFiniteBox(subjectBox)) {
+        const bmin = subjectBox.min;
+        const bmax = subjectBox.max;
+        const corners = [
+          new THREE.Vector3(bmin.x, bmin.y, bmin.z),
+          new THREE.Vector3(bmin.x, bmin.y, bmax.z),
+          new THREE.Vector3(bmin.x, bmax.y, bmin.z),
+          new THREE.Vector3(bmin.x, bmax.y, bmax.z),
+          new THREE.Vector3(bmax.x, bmin.y, bmin.z),
+          new THREE.Vector3(bmax.x, bmin.y, bmax.z),
+          new THREE.Vector3(bmax.x, bmax.y, bmin.z),
+          new THREE.Vector3(bmax.x, bmax.y, bmax.z),
+        ];
+
+        let minX = Infinity;
+        let maxX = -Infinity;
+        let minY = Infinity;
+        let maxY = -Infinity;
+        let behindCount = 0;
+
+        for (const c of corners) {
+          const camSpace = c.clone().applyMatrix4(camera.matrixWorldInverse);
+          if (camSpace.z >= -camera.near) {
+            behindCount += 1;
+            outOfBounds = true;
+          }
+          const ndc = c.clone().project(camera);
+          if (Number.isFinite(ndc.x) && Number.isFinite(ndc.y)) {
+            if (camSpace.z < -camera.near) {
+              minX = Math.min(minX, ndc.x);
+              maxX = Math.max(maxX, ndc.x);
+              minY = Math.min(minY, ndc.y);
+              maxY = Math.max(maxY, ndc.y);
+            }
+            if (Math.abs(ndc.x) > 1.08 || Math.abs(ndc.y) > 1.08) {
+              outOfBounds = true;
+            }
+          } else {
+            outOfBounds = true;
+          }
+        }
+
+        if (behindCount === 8 || !Number.isFinite(minX)) {
+          widthRatio = 0.0;
+          heightRatio = 0.0;
+          outOfBounds = true;
+        } else {
+          const clampedMinX = Math.max(-1.0, minX);
+          const clampedMaxX = Math.min(1.0, maxX);
+          const clampedMinY = Math.max(-1.0, minY);
+          const clampedMaxY = Math.min(1.0, maxY);
+          widthRatio = Math.max(0.0, clampedMaxX - clampedMinX) / 2.0;
+          heightRatio = Math.max(0.0, clampedMaxY - clampedMinY) / 2.0;
+        }
+      }
+
+      const bboxSize = subjectBox.isEmpty()
+        ? new THREE.Vector3(0, 0, 0)
+        : subjectBox.getSize(new THREE.Vector3());
+      const bboxMin = subjectBox.isEmpty() ? new THREE.Vector3(0, 0, 0) : subjectBox.min;
+      const bboxMax = subjectBox.isEmpty() ? new THREE.Vector3(0, 0, 0) : subjectBox.max;
+
+      const r4 = (v) => (Number.isFinite(v) ? Number(v.toFixed(4)) : 0.0);
+
+      return {
+        mesh_count: meshCount,
+        triangle_count: triangleCount,
+        has_nan: hasNan,
+        webgl_context_lost: Boolean(window.__HARNESS_STATE__.webglContextLost),
+        scene_bbox: {
+          min: [r4(bboxMin.x), r4(bboxMin.y), r4(bboxMin.z)],
+          max: [r4(bboxMax.x), r4(bboxMax.y), r4(bboxMax.z)],
+          size: [r4(bboxSize.x), r4(bboxSize.y), r4(bboxSize.z)],
+        },
+        floating_groups: floatingGroups,
+        sunken_groups: sunkenGroups,
+        clipping_pairs: clippingPairs,
+        hero_framing_coverage: {
+          width_ratio: r4(widthRatio),
+          height_ratio: r4(heightRatio),
+          out_of_bounds: Boolean(outOfBounds),
+        },
+        ui_controls_count: controlsRegistry.length,
+      };
+    }
+
+    // -----------------------------------------------------------------------
+    // 7. Programmatic UI Control Probing API
+    // -----------------------------------------------------------------------
+    function probeControls() {
+      return {
+        count: controlsRegistry.length,
+        hasUpdate: typeof sceneUpdateFn === 'function',
+        controls: controlsRegistry.map((c, index) => ({
+          index,
+          name: c.name,
+          type: c.type,
+          min: c.min ?? null,
+          max: c.max ?? null,
+          initial: c.initial ?? null,
+          step: c.step ?? null,
+        })),
+      };
+    }
+
+    function triggerControl(index) {
+      const entry = controlsRegistry[index];
+      if (!entry) return { ok: false, error: `Control index ${index} not found` };
+      try {
+        if (entry.type === 'slider') {
+          const prev = entry.current;
+          const distMax = Math.abs(entry.max - prev);
+          const distMin = Math.abs(prev - entry.min);
+          let target = distMax >= distMin ? entry.max : entry.min;
+          if (Math.abs(target - prev) < 1e-6) {
+            target = (entry.min + entry.max) * 0.5;
+          }
+          entry.setValue(target);
+          renderer.render(scene, activeCamera);
+          return { ok: true, prevValue: prev, newValue: entry.current };
+        }
+        if (entry.type === 'toggle') {
+          const prev = entry.current;
+          entry.setValue(!prev);
+          renderer.render(scene, activeCamera);
+          return { ok: true, prevValue: prev, newValue: entry.current };
+        }
+        if (entry.type === 'button') {
+          entry.click();
+          renderer.render(scene, activeCamera);
+          return { ok: true, prevValue: entry.current - 1, newValue: entry.current };
+        }
+        return { ok: false, error: `Unsupported control type: ${entry.type}` };
+      } catch (err) {
+        const msg = String((err && (err.stack || err.message)) || err);
+        window.__HARNESS_STATE__.runtimeErrors.push(msg);
+        return { ok: false, error: msg };
+      }
+    }
+
+    function restoreControl(index) {
+      const entry = controlsRegistry[index];
+      if (!entry) return { ok: false };
+      try {
+        if (entry.type === 'slider' || entry.type === 'toggle') {
+          entry.setValue(entry.initial);
+        }
+        restoreHeroCamera(1.0);
+        renderer.render(scene, camera);
+        return { ok: true };
+      } catch (err) {
+        return { ok: false, error: String(err) };
+      }
+    }
+
+    function stepAnimation(steps = 5, dt = 0.05) {
+      if (typeof sceneUpdateFn !== 'function') return { ok: false, stepped: 0 };
+      try {
+        for (let i = 0; i < steps; i++) {
+          simElapsed += dt;
+          sceneUpdateFn(dt, simElapsed);
+        }
+        renderer.render(scene, activeCamera);
+        return { ok: true, stepped: steps, elapsed: simElapsed };
+      } catch (err) {
+        const msg = String((err && (err.stack || err.message)) || err);
+        window.__HARNESS_STATE__.runtimeErrors.push(msg);
+        return { ok: false, error: msg };
+      }
+    }
+
+    function setUIVisible(visible) {
+      if (visible && controlsRegistry.length > 0) {
+        uiPanel.classList.remove('hidden');
+        uiPanel.style.display = '';
+      } else {
+        uiPanel.classList.add('hidden');
+      }
+    }
+
+    window.__HARNESS__ = {
+      captureMode,
+      runStateProbe,
+      probeControls,
+      triggerControl,
+      restoreControl,
+      stepAnimation,
+      setUIVisible,
+      resetRng(seed = DEFAULT_SEED) {
+        seededRandom = createMulberry32(seed);
+      },
+      THREE,
+      scene,
+      camera,
+      renderer,
+      controls,
+    };
+
+    // -----------------------------------------------------------------------
+    // 8. Load & Execute User Scene Module
+    // -----------------------------------------------------------------------
+    async function boot() {
+      try {
+        const mod = await import(sceneUrl);
+        if (!mod || typeof mod.buildScene !== 'function') {
+          throw new Error('Scene module must export `export function buildScene(THREE, scene, camera, renderer, controls, ui)`');
+        }
+        const handle = await mod.buildScene(THREE, scene, camera, renderer, controls, ui);
+        if (handle && typeof handle.update === 'function') {
+          sceneUpdateFn = handle.update;
+        }
+
+        // Sync OrbitControls target if user called camera.lookAt(...) without touching controls.target
+        if (controls.target.equals(defaultTarget) && lastLookAt !== null) {
+          controls.target.copy(lastLookAt);
+        }
+        controls.update();
+        snapshotHeroCamera();
+
+        // Warm-up update ticks (deterministic) if scene provides update()
+        if (typeof sceneUpdateFn === 'function') {
+          simElapsed = 0.016;
+          sceneUpdateFn(0.016, simElapsed);
+          simElapsed = 0.032;
+          sceneUpdateFn(0.016, simElapsed);
+        }
+
+        // Initial render
+        renderer.render(scene, camera);
+
+        window.__HARNESS_STATE__.loadOk = true;
+      } catch (err) {
+        const msg = (err && (err.stack || err.message)) ? String(err.stack || err.message) : String(err);
+        window.__HARNESS_STATE__.loadOk = false;
+        window.__HARNESS_STATE__.loadError = msg;
+        console.error('[HARNESS LOAD ERROR]', msg);
+        // Re-throw asynchronously so Playwright pageerror listener also captures it
+        setTimeout(() => {
+          throw err instanceof Error ? err : new Error(msg);
+        }, 0);
+      } finally {
+        window.__HARNESS_STATE__.ready = true;
+      }
+
+      // Interactive browser loop (only when NOT running headless capture)
+      if (!isHeadless && window.__HARNESS_STATE__.loadOk) {
+        window.addEventListener('resize', () => {
+          const w = window.innerWidth;
+          const h = window.innerHeight;
+          camera.aspect = w / Math.max(1, h);
+          camera.updateProjectionMatrix();
+          renderer.setSize(w, h, true);
+        });
+        let prevTime = performance.now();
+        function animate(now) {
+          requestAnimationFrame(animate);
+          const dt = Math.min(0.1, Math.max(0.0, (now - prevTime) / 1000));
+          prevTime = now;
+          simElapsed += dt;
+          if (typeof sceneUpdateFn === 'function') {
+            try {
+              sceneUpdateFn(dt, simElapsed);
+            } catch (e) {
+              console.error('[SCENE UPDATE ERROR]', e);
+              sceneUpdateFn = null;
+            }
+          }
+          controls.update();
+          renderer.render(scene, camera);
+        }
+        requestAnimationFrame(animate);
+      }
+    }
+
+    boot();
+  </script>
+</body>
+</html>

@@ -1,0 +1,308 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>[32B] indoor_diorama_028 Group A — Letterpress Printmaking Loft</title>
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "./vendor/three/build/three.module.js",
+      "three/addons/": "./vendor/three/examples/jsm/"
+    }
+  }
+  </script>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%; height: 100%; overflow: hidden; background: #0f172a; color: #f1f5f9;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Noto Sans CJK SC", "DejaVu Sans", sans-serif;
+    }
+    #topbar {
+      position: fixed; top: 0; left: 0; right: 0; height: 50px;
+      display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 0 14px;
+      background: rgba(15, 23, 42, 0.92); backdrop-filter: blur(10px);
+      border-bottom: 1px solid rgba(148, 163, 184, 0.22); z-index: 1200; font-size: 13px;
+    }
+    .tb-left, .tb-center, .tb-right { display: flex; align-items: center; gap: 8px; min-width: 0; }
+    .tb-title { font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 260px; }
+    .back-btn, .tool-btn {
+      padding: 5px 10px; border-radius: 6px; border: 1px solid rgba(148, 163, 184, 0.35);
+      background: rgba(30, 41, 59, 0.85); color: #e2e8f0; text-decoration: none;
+      font-size: 12px; font-weight: 600; cursor: pointer; white-space: nowrap;
+    }
+    .back-btn:hover, .tool-btn:hover { border-color: #38bdf8; color: #fff; }
+    .trk-tag {
+      padding: 2px 7px; border-radius: 6px; font-size: 11px; font-weight: 800;
+      background: rgba(167, 139, 250, 0.2); color: #ddd6fe; border: 1px solid rgba(167, 139, 250, 0.4);
+    }
+    .layer-tag {
+      padding: 2px 7px; border-radius: 6px; font-size: 11px; font-weight: 600;
+      background: rgba(56, 189, 248, 0.16); color: #7dd3fc; border: 1px solid rgba(56, 189, 248, 0.32);
+    }
+    .score-pill {
+      padding: 3px 8px; border-radius: 6px; font-size: 12px; font-weight: 700; font-family: ui-monospace, monospace;
+    }
+    .score-hi { background: rgba(16, 185, 129, 0.22); color: #6ee7b7; border: 1px solid rgba(16, 185, 129, 0.45); }
+    .score-mid { background: rgba(245, 158, 11, 0.22); color: #fcd34d; border: 1px solid rgba(245, 158, 11, 0.45); }
+    .score-lo { background: rgba(239, 68, 68, 0.22); color: #fca5a5; border: 1px solid rgba(239, 68, 68, 0.45); }
+    .grp-pill {
+      padding: 4px 9px; border-radius: 6px; font-size: 12px; font-weight: 600; text-decoration: none;
+      color: #cbd5e1; background: rgba(30, 41, 59, 0.72); border: 1px solid rgba(148, 163, 184, 0.24); white-space: nowrap;
+    }
+    .grp-pill span { opacity: 0.85; font-family: ui-monospace, monospace; font-size: 11px; margin-left: 3px; }
+    .grp-pill.active { background: rgba(14, 165, 233, 0.28); color: #fff; border-color: #38bdf8; }
+    #canvas-container { position: fixed; top: 50px; left: 0; right: 0; bottom: 0; }
+    #webgl-canvas { display: block; width: 100%; height: 100%; outline: none; }
+    #ui-panel {
+      position: fixed; top: 62px; right: 14px; width: 256px; max-height: calc(100vh - 80px);
+      overflow-y: auto; background: rgba(15, 23, 42, 0.86); backdrop-filter: blur(8px);
+      border: 1px solid rgba(148, 163, 184, 0.28); border-radius: 10px; padding: 10px 12px; z-index: 1000; font-size: 12px;
+    }
+    #ui-panel.hidden { display: none !important; }
+    #ui-panel-title {
+      font-weight: 700; font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em;
+      color: #93c5fd; margin-bottom: 8px; padding-bottom: 6px; border-bottom: 1px solid rgba(148, 163, 184, 0.2);
+    }
+    .ui-row { margin-bottom: 9px; }
+    .ui-slider-header { display: flex; justify-content: space-between; margin-bottom: 3px; }
+    .ui-slider-val { font-family: ui-monospace, monospace; color: #7dd3fc; font-size: 11px; }
+    .ui-slider { width: 100%; accent-color: #38bdf8; cursor: pointer; }
+    .ui-toggle-label { display: flex; justify-content: space-between; align-items: center; cursor: pointer; }
+    .ui-button {
+      width: 100%; padding: 6px 10px; border: 1px solid rgba(56, 189, 248, 0.45); border-radius: 6px;
+      background: rgba(30, 58, 138, 0.6); color: #f8fafc; font-size: 12px; font-weight: 600; cursor: pointer;
+    }
+    #info-drawer {
+      position: fixed; top: 62px; left: 14px; width: 420px; max-width: calc(100vw - 28px);
+      max-height: calc(100vh - 80px); overflow-y: auto; background: rgba(15, 23, 42, 0.94);
+      border: 1px solid rgba(148, 163, 184, 0.3); border-radius: 10px; padding: 14px; z-index: 1100; display: none; font-size: 12px;
+    }
+    #info-drawer.open { display: block; }
+    #info-drawer h4 { color: #7dd3fc; margin: 10px 0 4px; font-size: 12px; }
+    #info-drawer pre {
+      white-space: pre-wrap; word-break: break-word; background: rgba(2, 6, 23, 0.85);
+      border-radius: 6px; padding: 8px; color: #cbd5e1; font-family: ui-monospace, monospace; font-size: 11px;
+    }
+    #error-overlay {
+      position: fixed; inset: 50px 0 0 0; display: none; align-items: center; justify-content: center;
+      background: rgba(24, 14, 18, 0.92); z-index: 1050; padding: 24px;
+    }
+    #error-overlay.visible { display: flex; }
+    .err-card { max-width: 720px; width: 100%; background: #1e1217; border: 2px solid #dc2626; border-radius: 12px; padding: 20px; }
+    .err-card h3 { color: #fca5a5; margin-bottom: 10px; }
+    .err-card pre { white-space: pre-wrap; background: #11090c; color: #fecaca; padding: 12px; border-radius: 8px; font-size: 12px; max-height: 360px; overflow-y: auto; }
+  </style>
+</head>
+<body>
+  <header id="topbar">
+    <div class="tb-left">
+      <a class="back-btn" href="../harness_gallery.html#indoor_diorama_028">← 返回画廊</a>
+      <span class="trk-tag">32B</span>
+      <span class="layer-tag">Single-Shot</span>
+      <span class="tb-title" title="Letterpress Printmaking Loft">indoor_diorama_028 · Letterpress Printmaking Loft</span>
+      <span class="score-pill score-lo">Probe 0.0/100</span>
+    </div>
+    <div class="tb-center">
+      <a class="grp-pill active" href="32b_indoor_diorama_028_A.html">A 一口气盲写 <span>0.0</span></a>
+        <a class="grp-pill" href="32b_indoor_diorama_028_B.html">B 3步盲建 <span>61.8</span></a>
+        <a class="grp-pill" href="32b_indoor_diorama_028_C.html">C 3步边看边建 <span>62.9</span></a>
+    </div>
+    <div class="tb-right">
+      <button type="button" class="tool-btn" id="btn-reset-cam">重置视角</button>
+      <button type="button" class="tool-btn" id="btn-toggle-info">视觉巡检/指标</button>
+    </div>
+  </header>
+
+  <div id="canvas-container"><canvas id="webgl-canvas"></canvas></div>
+  <div id="ui-panel" class="hidden">
+    <div id="ui-panel-title">交互控件 (Scene Controls)</div>
+    <div id="ui-controls-list"></div>
+  </div>
+  <aside id="info-drawer"></aside>
+  <div id="error-overlay"><div class="err-card"><h3>场景加载失败</h3><pre id="error-detail"></pre></div></div>
+
+  <script id="scene-meta" type="application/json">{"track": "32b", "task_id": "indoor_diorama_028", "title": "Letterpress Printmaking Loft", "domain": "indoor_diorama", "group": "A", "probe_score": 0.0, "active_layers": [], "rollback_stages": [], "score_breakdown": {"geometry_richness": 0.0, "grounding_vertical": 0.0, "anti_clipping": 0.0, "framing_coverage": 0.0, "ui_responsiveness": 0.0}, "visual_checks": {}, "js_modules": [{"fn": "buildScene", "url": "./js/32b_indoor_diorama_028_A.js"}]}</script>
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+    const META = JSON.parse(document.getElementById('scene-meta').textContent);
+    window.__LIVE_SCENE_STATE__ = {
+      ready: false, loadOk: false, loadError: null, controlsCount: 0, layersExecuted: [],
+    };
+
+    function createMulberry32(seed) {
+      let a = seed >>> 0;
+      return function () {
+        a |= 0; a = (a + 0x6D2B79F5) | 0;
+        let t = Math.imul(a ^ (a >>> 15), 1 | a);
+        t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+      };
+    }
+    const rng = createMulberry32(20261230);
+    Math.random = () => rng();
+
+    function esc(s) {
+      return String(s || '').replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
+    }
+
+    const drawer = document.getElementById('info-drawer');
+    const bd = META.score_breakdown || {};
+    const vcHtml = Object.entries(META.visual_checks || {})
+      .map(([k, v]) => `<h4>${esc(k)} &lt;visual_check&gt;</h4><pre>${esc(v)}</pre>`)
+      .join('');
+    drawer.innerHTML = [
+      '<h4>StateProbe 五维明细</h4>',
+      `<pre>几何: ${bd.geometry_richness ?? 0}/20 | 接地: ${bd.grounding_vertical ?? 0}/25 | 防穿模: ${bd.anti_clipping ?? 0}/20 | 取景: ${bd.framing_coverage ?? 0}/15 | UI: ${bd.ui_responsiveness ?? 0}/20</pre>`,
+      `<h4>层级状态</h4><pre>Active Layers: ${JSON.stringify(META.active_layers)} | Rollbacks: ${JSON.stringify(META.rollback_stages)}</pre>`,
+      vcHtml,
+    ].join('');
+    document.getElementById('btn-toggle-info').addEventListener('click', () => drawer.classList.toggle('open'));
+
+    const container = document.getElementById('canvas-container');
+    const canvas = document.getElementById('webgl-canvas');
+    const uiPanel = document.getElementById('ui-panel');
+    const uiList = document.getElementById('ui-controls-list');
+    const getSize = () => ({ w: Math.max(1, container.clientWidth || window.innerWidth), h: Math.max(1, container.clientHeight || (window.innerHeight - 50)) });
+
+    const { w: initW, h: initH } = getSize();
+    const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setSize(initW, initH, false);
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x1a2234);
+    const camera = new THREE.PerspectiveCamera(45, initW / initH, 0.1, 1000);
+    camera.position.set(8, 6, 8);
+    camera.lookAt(0, 1, 0);
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.target.set(0, 1, 0);
+    controls.update();
+
+    const defaultTarget = controls.target.clone();
+    let lastLookAt = null;
+    const origLookAt = camera.lookAt.bind(camera);
+    camera.lookAt = function (x, y, z) {
+      if (x && x.isVector3) lastLookAt = x.clone();
+      else if (typeof x === 'number' && typeof y === 'number' && typeof z === 'number') lastLookAt = new THREE.Vector3(x, y, z);
+      return origLookAt(x, y, z);
+    };
+
+    let controlsCount = 0;
+    const showUi = () => { if (controlsCount > 0) uiPanel.classList.remove('hidden'); };
+    const ui = {
+      addSlider(name, min, max, initial, step, onChange) {
+        if (typeof step === 'function' && onChange === undefined) { onChange = step; step = (Number(max) - Number(min)) / 100 || 0.01; }
+        const nMin = Number.isFinite(Number(min)) ? Number(min) : 0;
+        const nMax = Number.isFinite(Number(max)) ? Number(max) : 1;
+        const nInit = Number.isFinite(Number(initial)) ? Number(initial) : nMin;
+        const nStep = Number.isFinite(Number(step)) && Number(step) > 0 ? Number(step) : 0.01;
+        const cb = typeof onChange === 'function' ? onChange : () => {};
+        const row = document.createElement('div'); row.className = 'ui-row';
+        const hdr = document.createElement('div'); hdr.className = 'ui-slider-header';
+        const lbl = document.createElement('span'); lbl.textContent = String(name ?? `Slider ${controlsCount + 1}`);
+        const valSpan = document.createElement('span'); valSpan.className = 'ui-slider-val'; valSpan.textContent = String(Number(nInit.toFixed(3)));
+        hdr.append(lbl, valSpan);
+        const inp = document.createElement('input'); inp.type = 'range'; inp.className = 'ui-slider';
+        inp.min = String(nMin); inp.max = String(nMax); inp.step = String(nStep); inp.value = String(nInit);
+        let cur = nInit;
+        const setValue = (v) => { cur = Math.max(nMin, Math.min(nMax, Number(v))); inp.value = String(cur); valSpan.textContent = String(Number(cur.toFixed(3))); cb(cur); };
+        inp.addEventListener('input', () => { cur = Number(inp.value); valSpan.textContent = String(Number(cur.toFixed(3))); cb(cur); });
+        row.append(hdr, inp); uiList.appendChild(row); controlsCount += 1; showUi();
+        return { getValue: () => cur, setValue, element: inp };
+      },
+      addToggle(name, initial, onChange) {
+        const cb = typeof onChange === 'function' ? onChange : () => {};
+        let cur = Boolean(initial);
+        const row = document.createElement('div'); row.className = 'ui-row';
+        const lbl = document.createElement('label'); lbl.className = 'ui-toggle-label';
+        const sp = document.createElement('span'); sp.textContent = String(name ?? `Toggle ${controlsCount + 1}`);
+        const inp = document.createElement('input'); inp.type = 'checkbox'; inp.checked = cur;
+        const setValue = (v) => { cur = Boolean(v); inp.checked = cur; cb(cur); };
+        inp.addEventListener('change', () => { cur = Boolean(inp.checked); cb(cur); });
+        lbl.append(sp, inp); row.appendChild(lbl); uiList.appendChild(row); controlsCount += 1; showUi();
+        return { getValue: () => cur, setValue, element: inp };
+      },
+      addButton(name, onClick) {
+        const cb = typeof onClick === 'function' ? onClick : () => {};
+        const row = document.createElement('div'); row.className = 'ui-row';
+        const btn = document.createElement('button'); btn.type = 'button'; btn.className = 'ui-button';
+        btn.textContent = String(name ?? `Button ${controlsCount + 1}`);
+        btn.addEventListener('click', () => cb());
+        row.appendChild(btn); uiList.appendChild(row); controlsCount += 1; showUi();
+        return { click: () => cb(), element: btn };
+      },
+    };
+
+    let savedCamPos = camera.position.clone();
+    let savedCamTarget = controls.target.clone();
+    document.getElementById('btn-reset-cam').addEventListener('click', () => {
+      camera.position.copy(savedCamPos); controls.target.copy(savedCamTarget); controls.update();
+    });
+
+    const registry = Object.create(null);
+    const updateHooks = [];
+
+    async function boot() {
+      try {
+        if (!META.js_modules || META.js_modules.length === 0) {
+          throw new Error('No active layer modules available (all layers rolled back or empty).');
+        }
+        for (const item of META.js_modules) {
+          const mod = await import(item.url);
+          const fn = mod[item.fn] || mod.default;
+          if (typeof fn !== 'function') {
+            throw new Error(`Module ${item.url} missing expected export ${item.fn}`);
+          }
+          const handle = (item.fn === 'buildScene')
+            ? await fn(THREE, scene, camera, renderer, controls, ui)
+            : await fn(THREE, scene, camera, renderer, controls, ui, registry);
+          if (typeof handle === 'function') updateHooks.push(handle);
+          else if (handle && typeof handle.update === 'function') updateHooks.push(handle.update);
+          window.__LIVE_SCENE_STATE__.layersExecuted.push(item.fn);
+        }
+        if (controls.target.equals(defaultTarget) && lastLookAt !== null) controls.target.copy(lastLookAt);
+        controls.update();
+        savedCamPos = camera.position.clone();
+        savedCamTarget = controls.target.clone();
+        for (const fn of updateHooks) { try { fn(0.016, 0.016); } catch (_) {} }
+        renderer.render(scene, camera);
+        window.__LIVE_SCENE_STATE__.loadOk = true;
+        window.__LIVE_SCENE_STATE__.controlsCount = controlsCount;
+      } catch (err) {
+        const msg = (err && (err.stack || err.message)) ? String(err.stack || err.message) : String(err);
+        window.__LIVE_SCENE_STATE__.loadOk = false;
+        window.__LIVE_SCENE_STATE__.loadError = msg;
+        document.getElementById('error-detail').textContent = msg;
+        document.getElementById('error-overlay').classList.add('visible');
+      } finally {
+        window.__LIVE_SCENE_STATE__.ready = true;
+      }
+
+      if (window.__LIVE_SCENE_STATE__.loadOk) {
+        window.addEventListener('resize', () => {
+          const { w, h } = getSize();
+          camera.aspect = w / h; camera.updateProjectionMatrix(); renderer.setSize(w, h, false);
+        });
+        let prev = performance.now(); let elapsed = 0.016;
+        function animate(now) {
+          requestAnimationFrame(animate);
+          const dt = Math.min(0.1, Math.max(0.0, (now - prev) / 1000));
+          prev = now; elapsed += dt;
+          for (const fn of updateHooks) { try { fn(dt, elapsed); } catch (_) {} }
+          controls.update(); renderer.render(scene, camera);
+        }
+        requestAnimationFrame(animate);
+      }
+    }
+    boot();
+  </script>
+</body>
+</html>

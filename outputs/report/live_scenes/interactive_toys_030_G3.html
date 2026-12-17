@@ -1,0 +1,436 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>interactive_toys_030 [G3] — Miniature Prize Claw Arcade Machine</title>
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "./vendor/three/build/three.module.js",
+      "three/addons/": "./vendor/three/examples/jsm/"
+    }
+  }
+  </script>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%; height: 100%; overflow: hidden;
+      background: #0f172a; color: #f1f5f9;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Noto Sans CJK SC", "DejaVu Sans", sans-serif;
+    }
+    #topbar {
+      position: fixed; top: 0; left: 0; right: 0; height: 50px;
+      display: flex; align-items: center; justify-content: space-between; gap: 12px;
+      padding: 0 14px;
+      background: rgba(15, 23, 42, 0.90);
+      backdrop-filter: blur(10px);
+      border-bottom: 1px solid rgba(148, 163, 184, 0.22);
+      z-index: 1200; font-size: 13px;
+    }
+    .tb-left, .tb-center, .tb-right { display: flex; align-items: center; gap: 8px; min-width: 0; }
+    .tb-title {
+      font-weight: 700; color: #f8fafc; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 280px;
+    }
+    .back-btn, .tool-btn {
+      padding: 5px 10px; border-radius: 6px; border: 1px solid rgba(148, 163, 184, 0.35);
+      background: rgba(30, 41, 59, 0.8); color: #e2e8f0; text-decoration: none;
+      font-size: 12px; font-weight: 600; cursor: pointer; white-space: nowrap;
+    }
+    .back-btn:hover, .tool-btn:hover { background: rgba(51, 65, 85, 0.95); border-color: #38bdf8; }
+    .dom-tag {
+      padding: 2px 7px; border-radius: 999px; font-size: 11px; font-weight: 600;
+      background: rgba(56, 189, 248, 0.16); color: #7dd3fc; border: 1px solid rgba(56, 189, 248, 0.32);
+      white-space: nowrap;
+    }
+    .score-pill {
+      padding: 3px 8px; border-radius: 6px; font-size: 12px; font-weight: 700; white-space: nowrap;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+    .score-hi { background: rgba(16, 185, 129, 0.22); color: #6ee7b7; border: 1px solid rgba(16, 185, 129, 0.45); }
+    .score-mid { background: rgba(245, 158, 11, 0.22); color: #fcd34d; border: 1px solid rgba(245, 158, 11, 0.45); }
+    .score-lo { background: rgba(239, 68, 68, 0.22); color: #fca5a5; border: 1px solid rgba(239, 68, 68, 0.45); }
+    .delta-badge {
+      padding: 2px 6px; border-radius: 5px; font-size: 11px; font-weight: 700; white-space: nowrap;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+    .delta-badge.pos { background: rgba(16, 185, 129, 0.18); color: #34d399; }
+    .delta-badge.neg { background: rgba(239, 68, 68, 0.18); color: #f87171; }
+    .delta-badge.neu { background: rgba(148, 163, 184, 0.18); color: #cbd5e1; }
+    .grp-pill {
+      padding: 4px 9px; border-radius: 6px; font-size: 12px; font-weight: 600; text-decoration: none;
+      color: #cbd5e1; background: rgba(30, 41, 59, 0.7); border: 1px solid rgba(148, 163, 184, 0.24);
+      white-space: nowrap;
+    }
+    .grp-pill span { opacity: 0.8; font-family: ui-monospace, monospace; font-size: 11px; margin-left: 3px; }
+    .grp-pill.active {
+      background: rgba(14, 165, 233, 0.28); color: #ffffff; border-color: #38bdf8;
+    }
+    .grp-pill:hover { border-color: #7dd3fc; color: #ffffff; }
+    #canvas-container {
+      position: fixed; top: 50px; left: 0; right: 0; bottom: 0;
+    }
+    #webgl-canvas { display: block; width: 100%; height: 100%; outline: none; }
+    #ui-panel {
+      position: fixed; top: 62px; right: 14px; width: 256px; max-height: calc(100vh - 80px);
+      overflow-y: auto; background: rgba(15, 23, 42, 0.86); backdrop-filter: blur(8px);
+      border: 1px solid rgba(148, 163, 184, 0.28); border-radius: 10px; padding: 10px 12px;
+      box-shadow: 0 10px 26px rgba(0, 0, 0, 0.4); z-index: 1000; font-size: 12px;
+    }
+    #ui-panel.hidden { display: none !important; }
+    #ui-panel-title {
+      font-weight: 700; font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: #93c5fd; margin-bottom: 8px; padding-bottom: 6px;
+      border-bottom: 1px solid rgba(148, 163, 184, 0.2);
+    }
+    .ui-row { margin-bottom: 9px; }
+    .ui-row:last-child { margin-bottom: 0; }
+    .ui-slider-header { display: flex; justify-content: space-between; margin-bottom: 3px; color: #e2e8f0; }
+    .ui-slider-val { font-family: ui-monospace, Menlo, monospace; color: #7dd3fc; font-size: 11px; }
+    .ui-slider { width: 100%; accent-color: #38bdf8; cursor: pointer; }
+    .ui-toggle-label { display: flex; justify-content: space-between; align-items: center; cursor: pointer; color: #e2e8f0; }
+    .ui-toggle-label input[type="checkbox"] { width: 15px; height: 15px; accent-color: #38bdf8; cursor: pointer; }
+    .ui-button {
+      width: 100%; padding: 6px 10px; border: 1px solid rgba(56, 189, 248, 0.45); border-radius: 6px;
+      background: rgba(30, 58, 138, 0.6); color: #f8fafc; font-size: 12px; font-weight: 600; cursor: pointer;
+    }
+    .ui-button:hover { background: rgba(37, 99, 235, 0.8); }
+    #info-drawer {
+      position: fixed; top: 62px; left: 14px; width: 420px; max-width: calc(100vw - 28px);
+      max-height: calc(100vh - 80px); overflow-y: auto;
+      background: rgba(15, 23, 42, 0.94); border: 1px solid rgba(148, 163, 184, 0.3);
+      border-radius: 10px; padding: 14px; z-index: 1100; display: none; font-size: 12px; line-height: 1.55;
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5);
+    }
+    #info-drawer.open { display: block; }
+    #info-drawer h4 { color: #7dd3fc; font-size: 12px; margin: 10px 0 4px; text-transform: uppercase; letter-spacing: 0.04em; }
+    #info-drawer h4:first-child { margin-top: 0; }
+    #info-drawer pre {
+      white-space: pre-wrap; word-break: break-word; background: rgba(2, 6, 23, 0.85);
+      border: 1px solid rgba(148, 163, 184, 0.18); border-radius: 6px; padding: 8px;
+      color: #cbd5e1; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px;
+    }
+    #error-overlay {
+      position: fixed; inset: 50px 0 0 0; display: none; align-items: center; justify-content: center;
+      background: rgba(24, 14, 18, 0.92); z-index: 1050; padding: 24px;
+    }
+    #error-overlay.visible { display: flex; }
+    .err-card {
+      max-width: 720px; width: 100%; background: #1e1217; border: 2px solid #dc2626;
+      border-radius: 12px; padding: 20px; box-shadow: 0 16px 40px rgba(0, 0, 0, 0.55);
+    }
+    .err-card h3 { color: #fca5a5; margin-bottom: 10px; font-size: 16px; }
+    .err-card pre {
+      white-space: pre-wrap; word-break: break-word; background: #11090c; color: #fecaca;
+      padding: 12px; border-radius: 8px; font-family: ui-monospace, monospace; font-size: 12px;
+      max-height: 360px; overflow-y: auto;
+    }
+    #hint-bar {
+      position: fixed; bottom: 10px; left: 14px; padding: 5px 10px; border-radius: 6px;
+      background: rgba(15, 23, 42, 0.72); border: 1px solid rgba(148, 163, 184, 0.2);
+      color: #94a3b8; font-size: 11px; z-index: 900; pointer-events: none;
+    }
+  </style>
+</head>
+<body>
+  <header id="topbar">
+    <div class="tb-left">
+      <a class="back-btn" href="../eval_gallery.html#interactive_toys_030">← 返回画廊</a>
+      <span class="dom-tag">interactive_toys</span>
+      <span class="tb-title" title="Miniature Prize Claw Arcade Machine">interactive_toys_030 · Miniature Prize Claw Arcade Machine</span>
+      <span class="score-pill score-lo">Probe 0.0/100</span>
+      <span class="delta-badge neu">vs G0 +0.0</span>
+    </div>
+    <div class="tb-center">
+      <a class="grp-pill" href="interactive_toys_030_G0.html">G0 盲写 <span>0.0</span></a>
+        <a class="grp-pill active" href="interactive_toys_030_G3.html">G3 原模型看图 <span>0.0</span></a>
+        <a class="grp-pill" href="interactive_toys_030_G_novis.html">G_novis 不看图微调 <span>92.9</span></a>
+        <a class="grp-pill" href="interactive_toys_030_G4.html">G4 看图微调 <span>0.0</span></a>
+    </div>
+    <div class="tb-right">
+      <button type="button" class="tool-btn" id="btn-reset-cam">重置视角</button>
+      <button type="button" class="tool-btn" id="btn-toggle-info">诊断与指标</button>
+    </div>
+  </header>
+
+  <div id="canvas-container">
+    <canvas id="webgl-canvas"></canvas>
+  </div>
+
+  <div id="ui-panel" class="hidden">
+    <div id="ui-panel-title">交互控件 (Scene Controls)</div>
+    <div id="ui-controls-list"></div>
+  </div>
+
+  <aside id="info-drawer"></aside>
+
+  <div id="error-overlay">
+    <div class="err-card">
+      <h3>场景加载失败（该组生成代码存在语法或运行时错误）</h3>
+      <p style="color:#fda4af;font-size:13px;margin-bottom:10px;">
+        可使用上方组别按钮一键切换查看 <strong>G4 看图微调</strong> 的修复效果。
+      </p>
+      <pre id="error-detail"></pre>
+    </div>
+  </div>
+
+  <div id="hint-bar">鼠标左键拖拽旋转 · 滚轮缩放 · 右键平移 · 右上角调节交互控件</div>
+
+  <script id="scene-meta" type="application/json">{"task_id": "interactive_toys_030", "title": "Miniature Prize Claw Arcade Machine", "domain": "interactive_toys", "group": "G3", "probe_score": 0.0, "runnable": false, "score_breakdown": {"geometry_richness": 0.0, "grounding_vertical": 0.0, "anti_clipping": 0.0, "framing_coverage": 0.0, "ui_responsiveness": 0.0}, "visual_observation": "StateProbe FAIL 0.0/100: No geometry loaded (geo=0/20), no grounding (gnd=0/25), no clipping (clip=0/20), no framing (frm=0/15), no UI (ui=0/20). Render failed due to SyntaxError: “missing ) after argument list” — a fundamental JS parsing error. The error originates from malformed function calls or missing closing parentheses in the code. The scene is completely unrendered, with no objects, no lights, no camera framing, and no UI controls functional. All 14 capsules, 4 pillars, canopy, gantry, and claw are syntactically absent. No spatial grounding or lighting setup exists. The error banner confirms the syntax failure prevents any Three.js execution. No visual elements appear in any of the 4 views — the scene is a blank canvas with no geometry, no lights, no camera, and no interactive controls. The probe score is 0.0 because no valid Three.js scene was ever constructed.", "edit_plan": "1. Fix missing closing parentheses in function calls.\n2. Ensure all Three.js object instantiations are syntactically complete.\n3. Add missing lights and camera setup.\n4. Complete UI control callbacks.\n5. Ensure all geometry is properly nested under scene.", "page_errors": ["FontLoader is not a constructor", "TypeError: FontLoader is not a constructor\n    at Module.buildScene (http://127.0.0.1:44635/scene.js:3:22)\n    at boot (http://127.0.0.1:44635/harness.html?scene=/scene.js&headless=1:1307:34)"], "js_module_url": "./js/interactive_toys_030_G3.js"}</script>
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+    const META = JSON.parse(document.getElementById('scene-meta').textContent);
+
+    window.__LIVE_SCENE_STATE__ = {
+      ready: false,
+      loadOk: false,
+      loadError: null,
+      controlsCount: 0,
+      taskId: META.task_id,
+      group: META.group,
+    };
+
+    // Seeded Mulberry32 PRNG matching sandbox/harness.html identically
+    function createMulberry32(seed) {
+      let a = seed >>> 0;
+      return function () {
+        a |= 0;
+        a = (a + 0x6D2B79F5) | 0;
+        let t = Math.imul(a ^ (a >>> 15), 1 | a);
+        t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+      };
+    }
+    const rng = createMulberry32(20261230);
+    Math.random = () => rng();
+
+    // Populate diagnostic drawer
+    const drawer = document.getElementById('info-drawer');
+    const bd = META.score_breakdown || {};
+    drawer.innerHTML = [
+      '<h4>StateProbe 五维明细</h4>',
+      `<pre>几何丰富度: ${bd.geometry_richness ?? 0}/20 | 接地精度: ${bd.grounding_vertical ?? 0}/25 | 防穿模: ${bd.anti_clipping ?? 0}/20 | 取景覆盖: ${bd.framing_coverage ?? 0}/15 | UI 响应: ${bd.ui_responsiveness ?? 0}/20</pre>`,
+      META.visual_observation ? `<h4>&lt;visual_observation&gt;</h4><pre>${escapeHtml(META.visual_observation)}</pre>` : '',
+      META.edit_plan ? `<h4>&lt;edit_plan&gt;</h4><pre>${escapeHtml(META.edit_plan)}</pre>` : '',
+    ].join('');
+
+    function escapeHtml(s) {
+      return String(s || '').replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
+    }
+
+    document.getElementById('btn-toggle-info').addEventListener('click', () => {
+      drawer.classList.toggle('open');
+    });
+
+    const container = document.getElementById('canvas-container');
+    const canvas = document.getElementById('webgl-canvas');
+    const uiPanel = document.getElementById('ui-panel');
+    const uiList = document.getElementById('ui-controls-list');
+
+    const getSize = () => ({
+      w: Math.max(1, container.clientWidth || window.innerWidth),
+      h: Math.max(1, container.clientHeight || (window.innerHeight - 50)),
+    });
+
+    const { w: initW, h: initH } = getSize();
+    const renderer = new THREE.WebGLRenderer({
+      canvas,
+      antialias: true,
+      preserveDrawingBuffer: true,
+      powerPreference: 'default',
+    });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setSize(initW, initH, false);
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.0;
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x1a2234);
+
+    const camera = new THREE.PerspectiveCamera(45, initW / initH, 0.1, 1000);
+    camera.position.set(8, 6, 8);
+    camera.lookAt(0, 1, 0);
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.target.set(0, 1, 0);
+    controls.update();
+
+    const defaultTarget = controls.target.clone();
+    let lastLookAt = null;
+    const origLookAt = camera.lookAt.bind(camera);
+    camera.lookAt = function (x, y, z) {
+      if (x && x.isVector3) lastLookAt = x.clone();
+      else if (typeof x === 'number' && typeof y === 'number' && typeof z === 'number') lastLookAt = new THREE.Vector3(x, y, z);
+      return origLookAt(x, y, z);
+    };
+
+    let controlsCount = 0;
+    const showUi = () => {
+      if (controlsCount > 0) uiPanel.classList.remove('hidden');
+    };
+
+    const ui = {
+      addSlider(name, min, max, initial, step, onChange) {
+        if (typeof step === 'function' && onChange === undefined) {
+          onChange = step;
+          step = (Number(max) - Number(min)) / 100 || 0.01;
+        }
+        const nMin = Number.isFinite(Number(min)) ? Number(min) : 0;
+        const nMax = Number.isFinite(Number(max)) ? Number(max) : 1;
+        const nInit = Number.isFinite(Number(initial)) ? Number(initial) : nMin;
+        const nStep = Number.isFinite(Number(step)) && Number(step) > 0 ? Number(step) : 0.01;
+        const cb = typeof onChange === 'function' ? onChange : () => {};
+
+        const row = document.createElement('div');
+        row.className = 'ui-row';
+        const header = document.createElement('div');
+        header.className = 'ui-slider-header';
+        const lbl = document.createElement('span');
+        lbl.textContent = String(name ?? `Slider ${controlsCount + 1}`);
+        const valSpan = document.createElement('span');
+        valSpan.className = 'ui-slider-val';
+        valSpan.textContent = String(Number(nInit.toFixed(3)));
+        header.append(lbl, valSpan);
+
+        const input = document.createElement('input');
+        input.type = 'range';
+        input.className = 'ui-slider';
+        input.min = String(nMin);
+        input.max = String(nMax);
+        input.step = String(nStep);
+        input.value = String(nInit);
+        let cur = nInit;
+        const setValue = (v) => {
+          cur = Math.max(nMin, Math.min(nMax, Number(v)));
+          input.value = String(cur);
+          valSpan.textContent = String(Number(cur.toFixed(3)));
+          cb(cur);
+        };
+        input.addEventListener('input', () => {
+          cur = Number(input.value);
+          valSpan.textContent = String(Number(cur.toFixed(3)));
+          cb(cur);
+        });
+        row.append(header, input);
+        uiList.appendChild(row);
+        controlsCount += 1;
+        showUi();
+        return { getValue: () => cur, setValue, element: input };
+      },
+      addToggle(name, initial, onChange) {
+        const cb = typeof onChange === 'function' ? onChange : () => {};
+        let cur = Boolean(initial);
+        const row = document.createElement('div');
+        row.className = 'ui-row';
+        const label = document.createElement('label');
+        label.className = 'ui-toggle-label';
+        const span = document.createElement('span');
+        span.textContent = String(name ?? `Toggle ${controlsCount + 1}`);
+        const input = document.createElement('input');
+        input.type = 'checkbox';
+        input.checked = cur;
+        const setValue = (v) => { cur = Boolean(v); input.checked = cur; cb(cur); };
+        input.addEventListener('change', () => { cur = Boolean(input.checked); cb(cur); });
+        label.append(span, input);
+        row.appendChild(label);
+        uiList.appendChild(row);
+        controlsCount += 1;
+        showUi();
+        return { getValue: () => cur, setValue, element: input };
+      },
+      addButton(name, onClick) {
+        const cb = typeof onClick === 'function' ? onClick : () => {};
+        const row = document.createElement('div');
+        row.className = 'ui-row';
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'ui-button';
+        btn.textContent = String(name ?? `Button ${controlsCount + 1}`);
+        btn.addEventListener('click', () => cb());
+        row.appendChild(btn);
+        uiList.appendChild(row);
+        controlsCount += 1;
+        showUi();
+        return { click: () => cb(), element: btn };
+      },
+    };
+
+    let savedCamPos = camera.position.clone();
+    let savedCamTarget = controls.target.clone();
+    document.getElementById('btn-reset-cam').addEventListener('click', () => {
+      camera.position.copy(savedCamPos);
+      controls.target.copy(savedCamTarget);
+      controls.update();
+    });
+
+    function showError(err) {
+      const msg = (err && (err.stack || err.message)) ? String(err.stack || err.message) : String(err);
+      window.__LIVE_SCENE_STATE__.loadOk = false;
+      window.__LIVE_SCENE_STATE__.loadError = msg;
+      document.getElementById('error-detail').textContent = msg;
+      document.getElementById('error-overlay').classList.add('visible');
+    }
+
+    let sceneUpdateFn = null;
+    async function boot() {
+      try {
+        const mod = await import(META.js_module_url);
+        if (!mod || typeof mod.buildScene !== 'function') {
+          throw new Error('Scene module does not export buildScene(THREE, scene, camera, renderer, controls, ui)');
+        }
+        const handle = await mod.buildScene(THREE, scene, camera, renderer, controls, ui);
+        if (handle && typeof handle.update === 'function') {
+          sceneUpdateFn = handle.update;
+        }
+        if (controls.target.equals(defaultTarget) && lastLookAt !== null) {
+          controls.target.copy(lastLookAt);
+        }
+        controls.update();
+        savedCamPos = camera.position.clone();
+        savedCamTarget = controls.target.clone();
+        if (typeof sceneUpdateFn === 'function') {
+          sceneUpdateFn(0.016, 0.016);
+        }
+        renderer.render(scene, camera);
+        window.__LIVE_SCENE_STATE__.loadOk = true;
+        window.__LIVE_SCENE_STATE__.controlsCount = controlsCount;
+      } catch (err) {
+        showError(err);
+      } finally {
+        window.__LIVE_SCENE_STATE__.ready = true;
+      }
+
+      if (window.__LIVE_SCENE_STATE__.loadOk) {
+        window.addEventListener('resize', () => {
+          const { w, h } = getSize();
+          camera.aspect = w / h;
+          camera.updateProjectionMatrix();
+          renderer.setSize(w, h, false);
+        });
+        let prev = performance.now();
+        let elapsed = 0.016;
+        function animate(now) {
+          requestAnimationFrame(animate);
+          const dt = Math.min(0.1, Math.max(0.0, (now - prev) / 1000));
+          prev = now;
+          elapsed += dt;
+          if (typeof sceneUpdateFn === 'function') {
+            try { sceneUpdateFn(dt, elapsed); } catch (_) { sceneUpdateFn = null; }
+          }
+          controls.update();
+          renderer.render(scene, camera);
+        }
+        requestAnimationFrame(animate);
+      }
+    }
+
+    boot();
+  </script>
+</body>
+</html>

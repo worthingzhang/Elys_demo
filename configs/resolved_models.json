@@ -1,0 +1,157 @@
+{
+  "timestamp_utc": "2026-12-16T09:34:45Z",
+  "preflight_passed": true,
+  "blocking_reasons": [],
+  "hardware": {
+    "gpus_detected": [
+      {
+        "index": 0,
+        "name": "NVIDIA GeForce RTX 4090",
+        "memory_total_mib": 24564,
+        "memory_used_mib": 1495,
+        "memory_free_mib": 22586
+      },
+      {
+        "index": 1,
+        "name": "NVIDIA GeForce RTX 4090",
+        "memory_total_mib": 24564,
+        "memory_used_mib": 22883,
+        "memory_free_mib": 1198
+      },
+      {
+        "index": 2,
+        "name": "NVIDIA GeForce RTX 4090",
+        "memory_total_mib": 24564,
+        "memory_used_mib": 23405,
+        "memory_free_mib": 676
+      },
+      {
+        "index": 3,
+        "name": "NVIDIA GeForce RTX 4090",
+        "memory_total_mib": 24564,
+        "memory_used_mib": 23405,
+        "memory_free_mib": 676
+      },
+      {
+        "index": 4,
+        "name": "NVIDIA GeForce RTX 4090",
+        "memory_total_mib": 24564,
+        "memory_used_mib": 23439,
+        "memory_free_mib": 642
+      },
+      {
+        "index": 5,
+        "name": "NVIDIA GeForce RTX 4090",
+        "memory_total_mib": 24564,
+        "memory_used_mib": 23439,
+        "memory_free_mib": 642
+      },
+      {
+        "index": 6,
+        "name": "NVIDIA GeForce RTX 4090",
+        "memory_total_mib": 24564,
+        "memory_used_mib": 22491,
+        "memory_free_mib": 1590
+      },
+      {
+        "index": 7,
+        "name": "NVIDIA GeForce RTX 4090",
+        "memory_total_mib": 24564,
+        "memory_used_mib": 22491,
+        "memory_free_mib": 1590
+      }
+    ],
+    "selected_gpu_index": 0,
+    "selected_gpu_total_gib": 23.99,
+    "selected_gpu_free_gib": 22.06,
+    "tier": "mid_20_37gb",
+    "student_model": "Qwen/Qwen3-VL-8B-Instruct",
+    "quant_bits": 4
+  },
+  "api": {
+    "base_url": "https://api.siliconflow.cn/v1",
+    "key_env_var": "SILICONFLOW_API_KEY",
+    "key_present": true,
+    "auth_ok": true,
+    "teacher_model": "deepseek-ai/DeepSeek-V4.1-Flash",
+    "teacher_family": "deepseek",
+    "main_judge_model": "Qwen/Qwen3-VL-32B-Instruct",
+    "main_judge_family": "qwen",
+    "cross_family_verified": true,
+    "audit_judge_model": "zai-org/GLM-5.3-Flash",
+    "audit_judge_family": "glm",
+    "supports_enable_thinking": {
+      "deepseek-ai/DeepSeek-V4.1-Flash": true,
+      "Qwen/Qwen3-VL-32B-Instruct": true,
+      "zai-org/GLM-5.3-Flash": true
+    },
+    "probe_results": {
+      "_v1_models_count": 91,
+      "deepseek-ai/DeepSeek-V4.1-Flash": {
+        "model": "deepseek-ai/DeepSeek-V4.1-Flash",
+        "family": "deepseek",
+        "listed_in_v1_models": true,
+        "vision_ok": true,
+        "supports_enable_thinking": true,
+        "content_snippet": "The image displays a white digit 7 on a blue background.",
+        "error": null,
+        "latency_s": 1.1266,
+        "prompt_tokens": 222,
+        "completion_tokens": 13,
+        "has_blue": true,
+        "has_seven": true
+      },
+      "Qwen/Qwen3-VL-32B-Instruct": {
+        "model": "Qwen/Qwen3-VL-32B-Instruct",
+        "family": "qwen",
+        "listed_in_v1_models": true,
+        "vision_ok": true,
+        "supports_enable_thinking": true,
+        "content_snippet": "The background color is blue, and the white digit displayed is 7.",
+        "error": null,
+        "latency_s": 3.9135,
+        "prompt_tokens": 109,
+        "completion_tokens": 15,
+        "has_blue": true,
+        "has_seven": true
+      },
+      "zai-org/GLM-5.3-Flash": {
+        "model": "zai-org/GLM-5.3-Flash",
+        "family": "glm",
+        "listed_in_v1_models": true,
+        "vision_ok": true,
+        "supports_enable_thinking": true,
+        "content_snippet": "The background is blue, and the white digit displayed is 7.",
+        "error": null,
+        "latency_s": 4.26,
+        "prompt_tokens": 63,
+        "completion_tokens": 61,
+        "has_blue": true,
+        "has_seven": true
+      }
+    }
+  },
+  "runtime": {
+    "python_executable": ".venv/bin/python",
+    "browser_executable": "/usr/bin/google-chrome",
+    "webgl_smoke_ok": true,
+    "disk_data_avail_gib": 22.99,
+    "disk_root_avail_gib": 902.88,
+    "packages": {
+      "torch": "2.11.0+cu128",
+      "transformers": "5.12.1",
+      "peft": "0.21.3",
+      "accelerate": "1.15.0",
+      "bitsandbytes": "0.51.0",
+      "qwen_vl_utils": "0.0.14",
+      "ms_swift": "4.6.2",
+      "playwright": "1.66.0",
+      "openai": "3.69.1",
+      "pillow": "12.3.0",
+      "numpy": "2.2.6",
+      "scipy": "1.15.3",
+      "pyyaml": "6.0.5",
+      "tqdm": "4.70.1"
+    }
+  }
+}

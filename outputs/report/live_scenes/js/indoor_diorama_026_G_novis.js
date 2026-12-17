@@ -1,0 +1,80 @@
+export function buildScene(THREE, scene, camera, renderer, controls, ui) {
+  const add = (g, m, x, y, z, p) => { const o = new THREE.Mesh(g, m); o.position.set(x, y, z); o.castShadow = o.receiveShadow = true; p.add(o); return o; };
+  const M = (c, o = {}) => new THREE.MeshStandardMaterial(Object.assign({ color: c, roughness: 0.5, metalness: 0.3 }, o));
+  const chrome = M(0xd8dde0), leather = M(0x2a1a14), marble = M(0xe8e2d8, { roughness: 0.7 }), ceramic = M(0x9aa0a6), steel = M(0x8a8f95), black = M(0x141414), white = M(0xf2f2f2), red = M(0xc0392b), blue = M(0x276bd0);
+
+  scene.background = new THREE.Color(0x1a1a1a);
+  scene.add(new THREE.HemisphereLight(0x8899aa, 0x221100, 0.9));
+  const key = new THREE.DirectionalLight(0xfff2d0, 1.6); key.position.set(4, 7, 5); key.castShadow = true; key.shadow.mapSize.set(1024, 1024); scene.add(key);
+  const fill = new THREE.PointLight(0xffcc88, 2.2, 12); fill.position.set(0, 3, 0); scene.add(fill);
+
+  const floor = add(new THREE.BoxGeometry(8, 0.1, 8), M(0x1a1a1a, { roughness: 0.9 }), 0, -0.05, 0, scene);
+  floor.userData.isGround = true;
+  const tiles = new THREE.Group(); tiles.userData.isGround = true; scene.add(tiles);
+  for (let i = -3; i <= 3; i++) for (let j = -3; j <= 3; j++) add(new THREE.BoxGeometry(0.55, 0.04, 0.55), i % 2 ? black : white, i * 0.55, 0.02, j * 0.55, tiles);
+
+  const bay = new THREE.Group(); bay.position.set(0, 0, 0); scene.add(bay);
+  const wall = add(new THREE.BoxGeometry(4.2, 2.6, 0.12), M(0x1a1a1a), 0, 1.3, -1.6, bay);
+  const wains = add(new THREE.BoxGeometry(4.2, 1.6, 0.12), M(0x2a2a2a), 0, 0.8, -1.6, bay);
+  const counter = new THREE.Group(); counter.position.set(0, 0.9, -1.6); bay.add(counter);
+  add(new THREE.BoxGeometry(1.6, 0.12, 0.5), marble, 0, 0.06, 0, counter);
+  add(new THREE.BoxGeometry(1.5, 0.12, 0.45), ceramic, 0, 0.15, 0, counter);
+  add(new THREE.CylinderGeometry(0.06, 0.06, 0.35, 12), chrome, 0, 0.28, 0.22, counter);
+  add(new THREE.CylinderGeometry(0.06, 0.06, 0.35, 12), chrome, 0, 0.28, -0.22, counter);
+  const mirror = new THREE.Group(); mirror.position.set(0, 0.9, -0.95); counter.add(mirror);
+  add(new THREE.CylinderGeometry(0.55, 0.55, 0.06, 48), chrome, 0, 0.03, 0, mirror);
+  for (let i = 0; i < 4; i++) add(new THREE.SphereGeometry(0.09, 12, 12), M(0xffcc00, { emissive: 0xffaa00, emissiveIntensity: 1.2 }), 0, 0.09, 0.35 + i * 0.35, mirror);
+
+  const pole = new THREE.Group(); pole.position.set(1.4, 0, -1.6); bay.add(pole);
+  add(new THREE.CylinderGeometry(0.05, 0.05, 2.2, 12), chrome, 0, 1.1, 0, pole);
+  const poleMat = M(0xff2222, { emissive: 0xff2222, emissiveIntensity: 1.2 });
+  add(new THREE.CylinderGeometry(0.05, 0.05, 0.06, 12), poleMat, 0, 0.03, 0, pole);
+  add(new THREE.CylinderGeometry(0.05, 0.05, 0.06, 12), poleMat, 0, 0.53, 0, pole);
+  add(new THREE.CylinderGeometry(0.05, 0.05, 0.06, 12), poleMat, 0, 1.03, 0, pole);
+  add(new THREE.CylinderGeometry(0.05, 0.05, 0.06, 12), poleMat, 0, 1.53, 0, pole);
+  add(new THREE.CylinderGeometry(0.05, 0.05, 0.06, 12), poleMat, 0, 2.03, 0, pole);
+  add(new THREE.CylinderGeometry(0.05, 0.05, 0.06, 12), poleMat, 0, 2.53, 0, pole);
+
+  const chair = new THREE.Group(); chair.position.set(-1.2, 0, -1.6); bay.add(chair);
+  add(new THREE.CylinderGeometry(0.55, 0.55, 0.5, 24), chrome, 0, 0.25, 0, chair);
+  add(new THREE.CylinderGeometry(0.55, 0.55, 0.5, 24), chrome, 0, 0.75, 0, chair);
+  add(new THREE.CylinderGeometry(0.06, 0.06, 0.5, 12), chrome, -0.42, 0.35, 0, chair);
+  add(new THREE.CylinderGeometry(0.06, 0.06, 0.5, 12), chrome, 0.42, 0.35, 0, chair);
+  add(new THREE.BoxGeometry(0.5, 0.06, 0.5), leather, 0, 0.9, 0, chair);
+  add(new THREE.BoxGeometry(0.5, 0.06, 0.5), leather, 0, 1.3, 0, chair);
+  add(new THREE.BoxGeometry(0.5, 0.06, 0.5), leather, 0, 1.7, 0, chair);
+  add(new THREE.BoxGeometry(0.5, 0.06, 0.5), leather, 0, 2.1, 0, chair);
+  add(new THREE.BoxGeometry(0.5, 0.06, 0.5), leather, 0, 2.5, 0, chair);
+  add(new THREE.BoxGeometry(0.5, 0.06, 0.5), leather, 0, 2.9, 0, chair);
+  add(new THREE.BoxGeometry(0.5, 0.06, 0.5), leather, 0, 3.3, 0, chair);
+  add(new THREE.BoxGeometry(0.5, 0.06, 0.5), leather, 0, 3.7, 0, chair);
+  add(new THREE.BoxGeometry(0.5, 0.06, 0.5), leather, 0, 4.1, 0, chair);
+  add(new THREE.BoxGeometry(0.5, 0.06, 0.5), leather, 0, 4.5, 0, chair);
+  add(new THREE.BoxGeometry(0.5, 0.06, 0.5), leather, 0, 4.9, 0, chair);
+  add(new THREE.BoxGeometry(0.5, 0.06, 0.5), leather, 0, 5.3, 0, chair);
+  add(new THREE.BoxGeometry(0.5, 0.06, 0.5), leather, 0, 5.7, 0, chair);
+  add(new THREE.BoxGeometry(0.5, 0.06, 0.5), leather, 0, 6.1, 0, chair);
+  add(new THREE.BoxGeometry(0.5, 0.06, 0.5), leather, 0, 6.5, 0, chair);
+  add(new THREE.BoxGeometry(0.5, 0.06, 0.5), leather, 0, 6.9, 0, chair);
+  add(new THREE.BoxGeometry(0.5, 0.06, 0.5), leather, 0, 7.3, 0, chair);
+  add(new THREE.BoxGeometry(0.5, 0.06, 0.5), leather, 0, 7.7, 0, chair);
+  add(new THREE.BoxGeometry(0.5, 0.06, 0.5), leather, 0, 8.1, 0, chair);
+  add(new THREE.BoxGeometry(0.5, 0.06, 0.5), leather, 0, 8.5, 0, chair);
+  add(new THREE.BoxGeometry(0.5, 0.06, 0.5), leather, 0, 8.9, 0, chair);
+  add(new THREE.BoxGeometry(0.5, 0.06, 0.5), leather, 0, 9.3, 0, chair);
+  add(new THREE.BoxGeometry(0.5, 0.06, 0.5), leather, 0, 9.7, 0, chair);
+  add(new THREE.BoxGeometry(0.5, 0.06, 0.5), leather, 0, 10.1, 0, chair);
+  add(new THREE.BoxGeometry(0.5, 0.06, 0.5), leather, 0, 10.5, 0, chair);
+  add(new THREE.BoxGeometry(0.5, 0.06, 0.5), leather, 0, 10.9, 0, chair);
+  add(new THREE.BoxGeometry(0.5, 0.06, 0.5), leather, 0, 11.3, 0, chair);
+  add(new THREE.BoxGeometry(0.5, 0.06, 0.5), leather, 0, 11.7, 0, chair);
+  add(new THREE.BoxGeometry(0.5, 0.06, 0.5), leather, 0, 12.1, 0, chair);
+  add(new THREE.BoxGeometry(0.5, 0.06, 0.5), leather, 0, 12.5, 0, chair);
+  add(new THREE.BoxGeometry(0.5, 0.06, 0.5), leather, 0, 12.9, 0, chair);
+  add(new THREE.BoxGeometry(0.5, 0.06, 0.5), leather, 0, 13.3, 0, chair);
+  add(new THREE.BoxGeometry(0.5, 0.06, 0.5), leather, 0, 13.7, 0, chair);
+  add(new THREE.BoxGeometry(0.5, 0.06, 0.5), leather, 0, 14.1, 0, chair);
+  add(new THREE.BoxGeometry(0.5, 0.06, 0.5), leather, 0, 14.5, 0, chair);
+  add(new THREE.BoxGeometry(0.5, 0.06, 0.5), leather, 0, 14.9, 0, chair);
+  add(new THREE.BoxGeometry(0.5, 0.06, 0.5), leather, 0, 15.3, 0, chair);
+  add(new THREE.BoxGeometry(0.5, 0.06, 0.5
